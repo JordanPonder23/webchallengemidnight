@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chain-anchored auth — options</title>
+<style>
+  :root { --bg:#ffffff; --fg:#1a1a1a; --muted:#6b7280; --surface:#f3f4f6; --accent:#b45309; --bad:#b91c1c; --good:#15803d; }
+  :root:not([data-theme="light"]) { @media (prefers-color-scheme: dark) {
+    --bg:#15181c; --fg:#e8e8e8; --muted:#9aa1ab; --surface:#20242a; --accent:#f59e0b; --bad:#f87171; --good:#4ade80; } }
+  :root[data-theme="dark"] { --bg:#15181c; --fg:#e8e8e8; --muted:#9aa1ab; --surface:#20242a; --accent:#f59e0b; --bad:#f87171; --good:#4ade80; }
+  html, body { background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; margin:0; padding:0; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  p.lede { color: var(--muted); font-size: 0.95rem; margin-top: 0; max-width: 860px; line-height: 1.5; }
+  figure { margin: 36px 0; padding: 0; }
+  figure svg { width: 100%; height: auto; display: block; color: var(--fg); }
+  figcaption { margin-top: 10px; font-size: 0.88rem; color: var(--muted); line-height: 1.5; max-width: 940px; }
+  .box-fill { fill: var(--surface); }
+  .box-stroke { fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .box-stroke-good { fill: none; stroke: var(--good); stroke-width: 1.5; }
+  .box-stroke-bad { fill: none; stroke: var(--bad); stroke-width: 1.5; stroke-dasharray: 6 5; }
+  .box-stroke-amber { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+  text { font-size: 12px; }
+  .label { font-size: 11px; fill: var(--muted); }
+  .label-bad { font-size: 11px; fill: var(--bad); }
+  .label-good { font-size: 11px; fill: var(--good); }
+  .title-text { font-weight: 600; }
+  .note { font-size: 10.5px; fill: var(--muted); }
+  h2.fig-title { font-size: 1rem; margin: 0 0 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Parked idea: chain-anchored auth / opaque permission metadata</h1>
+  <p class="lede">
+    Active research thread, started 2026-12-02 as a tangent off Task 25 — <strong>not
+    scoped as a task yet.</strong> The core idea: use Midnight's proof system as an
+    additional security layer for login/session/permissions, either anchoring a
+    credential to an on-chain commitment and/or representing roles as opaque
+    on-chain metadata. Four shapes were compared; one is ruled out, three remain open.
+  </p>
+
+  <figure>
+    <h2 class="fig-title">Four shapes, real latency numbers, one decision so far</h2>
+    <svg viewBox="0 0 1080 480" role="img"
+         aria-label="Option A, full on-chain verified transaction per login, was ruled out by human decision 2026-12-02 because a real circuit call measured 19 to 31 seconds mean 21.9 seconds, an unacceptable login screen regardless of DUST cost. Option B, off-chain comparison against a public anchor set at credential rotation time, remains open and is the direction the latency finding points toward. Option C, a private Midnight cluster, was found not to help latency at all -- block time is a compile time constant, clustering buys throughput not per login speed -- and was reframed by human decision 2026-12-03 as valuable only for Cardano and public-network decoupling, parked until the app reaches Preprod. Option D, standalone proof generation and verification with no blockchain at all, was confirmed technically real via the proof server's raw API and the zkir-v2 checker, giving up only the chain's global nullifier consensus, which would need its own database-backed nullifier registry.">
+      <defs>
+        <marker id="pa1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+        </marker>
+      </defs>
+
+      <!-- Option A: ruled out -->
+      <rect class="box-fill box-stroke-bad" x="20" y="20" width="500" height="100" rx="6"/>
+      <text class="title-text label-bad" x="40" y="44">Option A — full on-chain-verified tx per login</text>
+      <text x="40" y="64" font-size="11.5">RULED OUT, human decision 2026-12-03. Real circuit call: 19–31s,</text>
+      <text x="40" y="82" font-size="11.5">mean 21.9s (measured, cost-model.md). A 20–30s login screen is</text>
+      <text x="40" y="100" font-size="11.5">unacceptable regardless of DUST cost — closed, not deprioritized.</text>
+
+      <!-- Option B: open -->
+      <rect class="box-fill box-stroke-good" x="560" y="20" width="500" height="100" rx="6"/>
+      <text class="title-text label-good" x="580" y="44">Option B — off-chain comparison vs. public anchor</text>
+      <text x="580" y="64" font-size="11.5">Open. Rare real tx at credential setup/rotation (anchors a</text>
+      <text x="580" y="82" font-size="11.5">commitment/Merkle enrollment); routine day-to-day login does a</text>
+      <text x="580" y="100" font-size="11.5">fast off-chain comparison against that already-public anchor.</text>
+
+      <!-- Option C: reframed, parked -->
+      <rect class="box-fill box-stroke-amber" x="20" y="150" width="500" height="150" rx="6"/>
+      <text class="title-text" x="40" y="174" style="fill:var(--accent)">Option C — private Midnight cluster</text>
+      <text x="40" y="194" font-size="11.5">Found NOT to help latency: block time (6s) is a compile-time Rust</text>
+      <text x="40" y="212" font-size="11.5">constant, changing it is a CRITICAL HARDFORK; clustering adds</text>
+      <text x="40" y="230" font-size="11.5">proof-server throughput, not per-login speed (confirmed via docs).</text>
+      <text x="40" y="250" style="fill:var(--accent)" font-weight="600" font-size="11.5">Reframed 2026-12-03: valuable for Cardano/public decoupling,</text>
+      <text x="40" y="268" style="fill:var(--accent)" font-size="11.5">not speed. No official sanction for production use. PARKED —</text>
+      <text x="40" y="286" style="fill:var(--accent)" font-size="11.5">won't make sense to prototype until the app reaches Preprod.</text>
+
+      <!-- Option D: confirmed real, open -->
+      <rect class="box-fill box-stroke-good" x="560" y="150" width="500" height="150" rx="6"/>
+      <text class="title-text label-good" x="580" y="174">Option D — standalone proof-only, no chain at all</text>
+      <text x="580" y="194" font-size="11.5">CONFIRMED real (2026-12-03): proof server's raw /prove HTTP API</text>
+      <text x="580" y="212" font-size="11.5">and @midnight-ntwrk/zkir-v2's check() both run with zero chain</text>
+      <text x="580" y="230" font-size="11.5">context — contract/ledger model and ZK proving are separable.</text>
+      <text x="580" y="250" font-size="11.5">Gives up only the chain's global nullifier/double-spend consensus</text>
+      <text x="580" y="268" font-size="11.5">— would need your own nullifier registry (a DB table), which is</text>
+      <text x="580" y="286" font-size="11.5">close to what an internal permissions system does anyway.</text>
+
+      <!-- still open box -->
+      <rect x="20" y="330" width="1040" height="130" rx="8" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="4 4" opacity="0.6"/>
+      <text class="label title-text" x="40" y="354" opacity="0.9">Not yet decided — explicitly parked, not being pressed</text>
+      <text class="note" x="40" y="374" opacity="0.85">B vs. C vs. D (A is closed) · hand-roll Merkle/nullifier primitives vs. adopt the official Verifiable Credentials SDK ·</text>
+      <text class="note" x="40" y="392" opacity="0.85">how granular permission metadata should be (per-role vs. per-project-permission) · whether/how the live-chain</text>
+      <text class="note" x="40" y="410" opacity="0.85">"who did what" auditor visibility (Task 29's commitment work) connects to any of this, or stays a separate thread ·</text>
+      <text class="note" x="40" y="428" opacity="0.85">whether this becomes a real task at all, versus staying a someday-maybe.</text>
+    </svg>
+    <figcaption>
+      <strong>What this shows:</strong> this isn't armchair comparison — every claim
+      above traces to a real measurement or source citation (the <code>midnight</code>
+      MCP server, official architecture docs, or this project's own
+      <code>cost-model.md</code>), logged in <code>BACKLOG.md</code>'s parked-ideas
+      section under "Chain-anchored authentication." See
+      <code>02-merkle-nullifier-pattern-confirmed.html</code> for the primitive that
+      made Option B concrete enough to prototype.
+    </figcaption>
+  </figure>
+</main>
+</body>
+</html>

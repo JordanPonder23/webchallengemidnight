@@ -1,0 +1,10 @@
+{
+  "name": "pipeline-audit-regression-tests",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Task 3: self-verifying regression suite against the live Midnight stack. See NOTES.md.",
+  "scripts": {
+    "test": "node run-all.mjs"
+  }
+}

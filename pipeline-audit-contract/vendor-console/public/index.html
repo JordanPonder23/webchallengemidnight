@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pipeline Audit — Vendor Console</title>
+<link rel="stylesheet" href="/style.css">
+<!--
+  Import map, byte-for-byte the same shape as auditor-gui/public/index.html's
+  own (see that file's comment) -- signing-browser.js here is literally the
+  same file, needs the exact same bare specifiers resolved with zero bundler.
+-->
+<script type="importmap">
+{
+  "imports": {
+    "@midnight-ntwrk/onchain-runtime-v3": "/vendor/onchain-runtime-v3/browser-loader.js",
+    "@midnight-ntwrk/compact-runtime": "/vendor/compact-runtime/index.js",
+    "object-inspect": "/vendor/object-inspect/index.js"
+  }
+}
+</script>
+</head>
+<body>
+<header>
+  <h1>Pipeline Audit — Vendor Console</h1>
+  <p class="subtitle">
+    Task 31. A real <code>submitTask</code> form with optimistic UI,
+    consuming Task 30's shared-cache PENDING_SETTLEMENT overlay. Deliberately
+    a new, separate GUI package -- <code>auditor-gui</code> stays read-only
+    (see its own header comment and NOTES.md "Task 29e"/"Task 31").
+  </p>
+  <p class="subtitle">Signing happens in this browser tab, not on any server — see signing-browser.js's header.</p>
+  <div id="contract-status-banner" class="status-banner status-banner-pending">Checking chain connection…</div>
+</header>
+
+<main>
+  <section>
+    <h2>Identity: act as…</h2>
+    <p class="hint">
+      <code>submitTask</code> requires a real on-chain proof of
+      <code>Role.CONTRACTOR</code> (an approved, active contractor) --
+      pick a CONTRACTOR test wallet to submit normally, or pick a
+      different role on purpose to demo the rollback+error path (a clean
+      403, not a crash). The keyId shown is derived entirely in this
+      browser tab; the seed never leaves this page.
+    </p>
+    <label>Wallet <select id="wallet-select"><option value="">-- pick a test wallet --</option></select></label>
+    <div id="wallet-identity" class="result"></div>
+  </section>
+
+  <section>
+    <h2>Submit a task</h2>
+    <p class="hint">
+      On submit, this form's own data is rendered below as
+      <strong>PENDING</strong> immediately -- before the network request
+      that will take ~20-30s to settle on-chain even resolves. When the
+      real response lands: success replaces the preview with the server's
+      real data; any failure (signature/role rejection, a already-exists
+      "false", a network error) rolls the preview back and shows a plain
+      error. No failure-class-specific UX in this first pass -- see
+      BACKLOG.md's Task 30 item 3 for why that's intentionally parked.
+    </p>
+    <label>Task ID <input id="form-task-id" placeholder="e.g. vendor-console-task-1"></label>
+    <label>Segment ID <input id="form-segment-id" placeholder="e.g. segment-north-3"></label>
+    <label>Status
+      <select id="form-status">
+        <option value="PENDING" selected>PENDING</option>
+        <option value="COMPLETED">COMPLETED</option>
+        <option value="FAILED">FAILED</option>
+      </select>
+    </label>
+    <label>Report hash (any short tag) <input id="form-report-hash" placeholder="e.g. sha256-abc123"></label>
+    <label>Measurements / notes <input id="form-measurements" placeholder="free text — hashed before signing, hashed again before the circuit call"></label>
+    <label>Timestamp (unix seconds) <input id="form-timestamp" type="number"></label>
+    <label>Signer seed <input id="form-seed" placeholder="pick a wallet above, or paste a seed"></label>
+    <label>Nonce <input id="form-nonce" type="number" min="1" value="1"></label>
+    <button id="submit-btn">Submit task</button>
+    <div id="submit-result" class="result"></div>
+  </section>
+
+  <section>
+    <h2>Passive widget — reads the same record through the shared overlay</h2>
+    <p class="hint">
+      A second, independent reader. It never talks to the optimistic
+      preview above directly -- it only ever calls
+      <code>GET /api/tasks/:taskId</code>, the exact same route any other
+      consumer (a dashboard, another service) would use, which itself
+      reads through Task 30's shared-cache PENDING overlay. Submitting the
+      form above auto-fills this task ID and starts watching, so you can
+      see this independent reader observe PENDING and then converge to
+      SETTLED -- the concrete scenario the whole Task 30/31 thread started
+      from.
+    </p>
+    <label>Task ID to watch <input id="watch-task-id" placeholder="auto-filled on submit, or type one in"></label>
+    <button id="watch-btn">Start watching</button>
+    <button id="stop-watch-btn">Stop</button>
+    <div id="watch-result" class="result"></div>
+  </section>
+</main>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>

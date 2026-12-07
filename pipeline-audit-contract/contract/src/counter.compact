@@ -1,0 +1,151 @@
+// This file is part of midnightntwrk/example-counter.
+// Copyright (C) 2025 Midnight Foundation
+// SPDX-License-Identifier: Apache-2.0
+// Licensed under the Apache License, Version 2.0 (the "License");
+// You may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the Licen
+
+pragma language_version >= 0.23;
+
+import CompactStandardLibrary;
+
+// ============================================
+// DATA STRUCTURES
+// ============================================
+
+// 1. Public Audit Trail (Visible to everyone)
+export data PublicTaskRecord = PublicTaskRecord {
+    taskId: String,
+    segmentId: String,
+    contractorName: String,
+    timestamp: Int,
+    status: String,
+    // The hash of the off-chain report (e.g., SHA256)
+    reportHash: String 
+}
+
+// 2. Private Sensitive Data (Encrypted, hidden by default)
+export data PrivateTaskDetails = PrivateTaskDetails {
+    // We store the actual measurements here, but they are encrypted
+    // In a real scenario, you might store a decryption key reference here too
+    detailedMeasurements: Opaque<"String">,
+    signerSignature: Opaque<"Bytes">
+}
+
+// 3. Combined Record
+export data TaskRecord = TaskRecord {
+    public: PublicTaskRecord,
+    private: PrivateTaskDetails
+}
+
+// ============================================
+// LEDGER STATE
+// ============================================
+
+// Map of Task IDs -> Records (Immutable once written)
+export ledger taskRecords: Map<String, TaskRecord>;
+
+// Map of Approved Contractor Names -> Boolean (Registry)
+// Only contractors in this list can submit tasks
+export ledger approvedContractors: Map<String, Bool>;
+
+// ============================================
+// CIRCUITS (Smart Contract Logic)
+// ============================================
+
+// INITIALIZATION: Admin adds a contractor
+// In production, this would be restricted to a specific admin key
+export circuit addContractor(name: String): Bool {
+    approvedContractors[name] = True;
+    return True;
+}
+
+// SUBMIT TASK: The core function
+// 1. Verifies contractor is approved
+// 2. Ensures task ID is unique (Immutability)
+export circuit submitTask(
+    taskId: String,
+    segmentId: String,
+    contractorName: String,
+    timestamp: Int,
+    status: String,
+    reportHash: String, // The hash of the off-chain file
+    detailedMeasurements: Opaque<"String">,
+    signerSignature: Opaque<"Bytes">
+): Bool {
+    
+    // --- STEP 1: Verify Contractor ---
+    // Check if the contractor exists in our registry
+    let isApproved = approvedContractors[contractorName];
+    
+    // If not approved, reject immediately
+    if (isApproved != True) {
+        return False; 
+    }
+
+    // --- STEP 2: Enforce Immutability ---
+    // Check if this taskId already exists
+    let exists = taskRecords.contains(taskId);
+    
+    // If it exists, we CANNOT overwrite it. Return False.
+    // The user must create a NEW taskId (e.g., task-123-v2)
+    if (exists == True) {
+        return False;
+    }
+
+    // --- STEP 3: Construct Records ---
+    let publicRecord = PublicTaskRecord {
+        taskId: taskId,
+        segmentId: segmentId,
+        contractorName: contractorName,
+        timestamp: timestamp,
+        status: status,
+        reportHash: reportHash
+    };
+
+    let privateRecord = PrivateTaskDetails {
+        detailedMeasurements: detailedMeasurements,
+        signerSignature: signerSignature
+    };
+
+    let fullRecord = TaskRecord {
+        public: publicRecord,
+        private: privateRecord
+    };
+
+    // --- STEP 4: Write to Ledger ---
+    // This write is permanent. It cannot be undone or changed.
+    taskRecords[taskId] = fullRecord;
+
+    return True;
+}
+
+// GET TASK STATUS: Read public info
+export circuit getTaskStatus(taskId: String): PublicTaskRecord? {
+    return taskRecords[taskId]?.public;
+}
+
+// VERIFY TASK: Check signature validity
+export circuit verifyTask(
+    taskId: String,
+    providedSignature: Opaque<"Bytes">
+): Bool {
+    let record = taskRecords[taskId];
+    if (record == None) { return False; }
+    
+    return record?.private.signerSignature == providedSignature;
+}
+
+// DISCLOSE DETAILS: (Placeholder for future access control)
+export circuit discloseTaskDetails(taskId: String): PrivateTaskDetails? {
+    // TODO: Add access control logic here later
+    return taskRecords[taskId]?.private;
+}

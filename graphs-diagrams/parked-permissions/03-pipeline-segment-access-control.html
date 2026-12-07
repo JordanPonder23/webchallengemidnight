@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline/segment access control</title>
+<style>
+  :root { --bg:#ffffff; --fg:#1a1a1a; --muted:#6b7280; --surface:#f3f4f6; --accent:#b45309; --good:#15803d; }
+  :root:not([data-theme="light"]) { @media (prefers-color-scheme: dark) {
+    --bg:#15181c; --fg:#e8e8e8; --muted:#9aa1ab; --surface:#20242a; --accent:#f59e0b; --good:#4ade80; } }
+  :root[data-theme="dark"] { --bg:#15181c; --fg:#e8e8e8; --muted:#9aa1ab; --surface:#20242a; --accent:#f59e0b; --good:#4ade80; }
+  html, body { background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; margin:0; padding:0; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  p.lede { color: var(--muted); font-size: 0.95rem; margin-top: 0; max-width: 860px; line-height: 1.5; }
+  figure { margin: 36px 0; padding: 0; }
+  figure svg { width: 100%; height: auto; display: block; color: var(--fg); }
+  figcaption { margin-top: 10px; font-size: 0.88rem; color: var(--muted); line-height: 1.5; max-width: 940px; }
+  .box-fill { fill: var(--surface); }
+  .box-stroke { fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .box-stroke-good { fill: none; stroke: var(--good); stroke-width: 1.5; }
+  text { font-size: 12px; }
+  .label { font-size: 11px; fill: var(--muted); }
+  .label-good { font-size: 11px; fill: var(--good); }
+  .title-text { font-weight: 600; }
+  .note { font-size: 10.5px; fill: var(--muted); }
+  h2.fig-title { font-size: 1rem; margin: 0 0 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Parked idea: PIPELINE/SEGMENT access control</h1>
+  <p class="lede">
+    Today <code>segmentId</code> on a task record is just an opaque tag — no circuit
+    checks a contractor's identity against it; any approved contractor can
+    <code>submitTask</code> against any segment. Idea: give each contractor an
+    explicit, admin-managed set of segments they're allowed to read/write against.
+  </p>
+
+  <figure>
+    <h2 class="fig-title">Today vs. the idea, and the one open schema question</h2>
+    <svg viewBox="0 0 1080 380" role="img"
+         aria-label="Today, approvedContractors is a flat map from contractor identity to boolean, with no relationship to segments at all -- any approved contractor can submit against any segmentId. The idea adds a per-contractor set of allowed segment IDs, checked by a new assert in submitTask and possibly getTaskStatus, requiring an admin-gated grant and revoke circuit. The open schema question, resolved in principle by Task 19 but not yet applied here, is whether a set of IDs per key compiles as a nested map of maps or a flattened composite key map.">
+      <defs>
+        <marker id="pg1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+        </marker>
+      </defs>
+
+      <rect class="box-fill box-stroke" x="20" y="20" width="480" height="110" rx="6"/>
+      <text class="title-text" x="260" y="44" text-anchor="middle">Today</text>
+      <text x="260" y="66" text-anchor="middle" font-size="11.5">approvedContractors: Map&lt;Bytes&lt;32&gt;, Boolean&gt;</text>
+      <text x="260" y="86" text-anchor="middle" font-size="11.5">one flat membership check — no relationship to segmentId</text>
+      <text x="260" y="104" text-anchor="middle" font-size="11.5">any approved contractor writes to ANY segment</text>
+
+      <rect class="box-fill box-stroke-good" x="580" y="20" width="480" height="150" rx="6"/>
+      <text class="title-text label-good" x="820" y="44" text-anchor="middle">The idea</text>
+      <text x="820" y="64" text-anchor="middle" font-size="11.5">per-contractor, explicit, admin-managed SET of segment IDs</text>
+      <text x="820" y="84" text-anchor="middle" font-size="11.5">new assert in submitTask (and probably getTaskStatus)</text>
+      <text x="820" y="104" text-anchor="middle" font-size="11.5">needs: new ledger map(s) + admin-gated grant/revoke circuit</text>
+      <text class="note" x="820" y="124" text-anchor="middle">real contract/circuit work — compactc recompile + redeploy,</text>
+      <text class="note" x="820" y="140" text-anchor="middle">not a config change, even on local devnet</text>
+      <text class="note" x="820" y="158" text-anchor="middle">status: still unresolved, last touched 2026-11-26</text>
+
+      <line x1="500" y1="75" x2="578" y2="95" class="box-stroke" marker-end="url(#pg1)"/>
+
+      <rect x="20" y="200" width="1040" height="160" rx="8" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="6 5"/>
+      <text style="fill:var(--accent)" font-weight="600" x="40" y="226">The open schema question (resolved in principle, not yet applied here)</text>
+      <text style="fill:var(--accent)" font-size="11.5" x="40" y="248">"A set of IDs per key" isn't a proven idiom in this codebase yet — existing maps (approvedContractors) are single</text>
+      <text style="fill:var(--accent)" font-size="11.5" x="40" y="266">Bytes&lt;32&gt; → Boolean checks, one key at a time. Two compile-able shapes for "contractor → {allowed segment IDs}":</text>
+      <text style="fill:var(--accent)" font-size="11.5" x="60" y="290">(a) nested Map&lt;Bytes&lt;32&gt;, Map&lt;Bytes&lt;32&gt;, Boolean&gt;&gt; — contractor key, then segment key, then membership bool</text>
+      <text style="fill:var(--accent)" font-size="11.5" x="60" y="308">(b) a flattened composite-key map — one key derived from (contractor, segment) together</text>
+      <text style="fill:var(--accent)" font-size="11.5" x="40" y="332">Task 19 (2026-11-25) already closed the GENERAL version of this question in favor of nested maps — see</text>
+      <text style="fill:var(--accent)" font-size="11.5" x="40" y="350">docs/midnight-context/03-api-changelog.md — but that answer hasn't been applied to this specific idea yet.</text>
+    </svg>
+    <figcaption>
+      <strong>What this shows:</strong> Task 21 deliberately scoped its own
+      <code>members</code> map as single-project-per-contract specifically to avoid
+      entangling with this question — so picking this idea up doesn't block on Task
+      21/25, but it does need its own schema decision applied before any contract
+      code gets written.
+    </figcaption>
+  </figure>
+</main>
+</body>
+</html>

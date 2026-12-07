@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System overview</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1a1a1a;
+    --muted: #6b7280;
+    --surface: #f3f4f6;
+    --accent: #b45309;
+    --accent2: #1d4ed8;
+  }
+  :root:not([data-theme="light"]) {
+    @media (prefers-color-scheme: dark) {
+      --bg: #15181c;
+      --fg: #e8e8e8;
+      --muted: #9aa1ab;
+      --surface: #20242a;
+      --accent: #f59e0b;
+      --accent2: #60a5fa;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15181c;
+    --fg: #e8e8e8;
+    --muted: #9aa1ab;
+    --surface: #20242a;
+    --accent: #f59e0b;
+    --accent2: #60a5fa;
+  }
+  html, body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    margin: 0;
+    padding: 0;
+  }
+  main {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 32px 16px 64px;
+  }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  p.lede {
+    color: var(--muted);
+    font-size: 0.95rem;
+    margin-top: 0;
+    max-width: 820px;
+    line-height: 1.5;
+  }
+  figure { margin: 36px 0; padding: 0; }
+  figure svg { width: 100%; height: auto; display: block; color: var(--fg); }
+  figcaption {
+    margin-top: 10px;
+    font-size: 0.88rem;
+    color: var(--muted);
+    line-height: 1.5;
+    max-width: 920px;
+  }
+  .box-fill { fill: var(--surface); }
+  .box-stroke { fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .box-stroke-amber { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 5; }
+  .box-stroke-blue { fill: none; stroke: var(--accent2); stroke-width: 1.5; }
+  text { font-size: 12.5px; }
+  .label { font-size: 11.5px; fill: var(--muted); }
+  .label-amber { font-size: 11.5px; fill: var(--accent); }
+  .label-blue { font-size: 11.5px; fill: var(--accent2); }
+  .title-text { font-weight: 600; }
+  .note { font-size: 11px; fill: var(--muted); }
+  h2.fig-title { font-size: 1rem; margin: 0 0 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>System overview — pipeline-audit-contract, as of Task 29f (2026-12-06)</h1>
+  <p class="lede">
+    Every content-bearing field moved off-chain under the privacy rewrite
+    (<code>PRIVACY-ARCHITECTURE.md</code>, Tasks 29a–29f). The chain holds only
+    one-way commitments; real content lives in a durable, versioned store. This is
+    the map of every moving part and how they connect today.
+  </p>
+  <p class="lede" style="border-left: 3px solid var(--accent); padding-left: 10px;">
+    <strong>Corrected 2026-12-06:</strong> the write-order arrows below were wrong
+    in the first version of this diagram — verified against
+    <code>server.js</code>/<code>commit-flush.js</code>/<code>content-store.js</code>
+    source, the content-store row is written <em>after</em> the batched flush
+    confirms on-chain, not before. The commit-queue's own <code>pending_commits</code>
+    table (separate from content-store, FIFO by its own autoincrement <code>id</code>)
+    is what actually decides batch order; content-store's <code>version</code>
+    column is just a per-record counter assigned at append time, unrelated to
+    settlement timing.
+  </p>
+
+  <figure>
+    <h2 class="fig-title">End-to-end component map</h2>
+    <svg viewBox="0 0 1080 640" role="img"
+         aria-label="A client signs a write through one party's api-server process. The server enqueues the circuit call into the durable commit queue and awaits its own settlement; a batched flush submits it through the access-gated Compact contract to the chain. Only after that settlement is confirmed does the same request handler append a new version to the content store and immediately mark it settled, using the real settlement transaction reference. The indexer tracks chain state for reconciliation, which compares recomputed commitments against both the current ledger slot and each historical version's own settlement transaction. A separate auditor comparator GUI reads content-store data and independently recomputes commitments.">
+
+      <!-- Clients -->
+      <rect class="box-fill box-stroke" x="20" y="20" width="200" height="70" rx="6"/>
+      <text class="title-text" x="120" y="48" text-anchor="middle">Vendor / Admin</text>
+      <text x="120" y="66" text-anchor="middle">signs submitTask, etc.</text>
+
+      <rect class="box-fill box-stroke" x="20" y="120" width="200" height="70" rx="6"/>
+      <text class="title-text" x="120" y="148" text-anchor="middle">Auditor</text>
+      <text x="120" y="166" text-anchor="middle">signed disclose + GUI reads</text>
+
+      <!-- api-server -->
+      <rect class="box-fill box-stroke" x="300" y="60" width="220" height="100" rx="6"/>
+      <text class="title-text" x="410" y="86" text-anchor="middle">api-server (per party)</text>
+      <text x="410" y="104" text-anchor="middle">server.js / midnight-client.js</text>
+      <text class="note" x="410" y="122" text-anchor="middle">own wallet, own DUST balance</text>
+      <text class="note" x="410" y="140" text-anchor="middle">pays for its own submitted txs</text>
+
+      <!-- commit queue (comes FIRST in real sequence) -->
+      <rect class="box-fill box-stroke" x="300" y="220" width="220" height="90" rx="6"/>
+      <text class="title-text" x="410" y="246" text-anchor="middle">commit-queue / commit-flush</text>
+      <text x="410" y="264" text-anchor="middle">durable, DUST-aware, batched</text>
+      <text class="note" x="410" y="282" text-anchor="middle">withContractScopedTransaction</text>
+
+      <!-- content store (written AFTER settlement confirms) -->
+      <rect class="box-fill box-stroke" x="300" y="340" width="220" height="90" rx="6"/>
+      <text class="title-text" x="410" y="366" text-anchor="middle">content-store.js</text>
+      <text x="410" y="384" text-anchor="middle">append-only versions (DB)</text>
+      <text class="note" x="410" y="402" text-anchor="middle">value + salt + writer + state</text>
+
+      <!-- Chain / contract -->
+      <rect class="box-fill box-stroke" x="580" y="60" width="220" height="110" rx="6"/>
+      <text class="title-text" x="690" y="86" text-anchor="middle">Chain — pipeline2.compact</text>
+      <text x="690" y="104" text-anchor="middle">access-gated circuits</text>
+      <text x="690" y="122" text-anchor="middle">taskCommitments[key] =</text>
+      <text x="690" y="140" text-anchor="middle">persistentCommit(value, salt)</text>
+      <text class="note" x="690" y="158" text-anchor="middle">no recoverable content, ever</text>
+
+      <!-- indexer -->
+      <rect class="box-fill box-stroke" x="580" y="220" width="220" height="80" rx="6"/>
+      <text class="title-text" x="690" y="246" text-anchor="middle">Indexer</text>
+      <text x="690" y="264" text-anchor="middle">contractAction(address, offset)</text>
+      <text class="note" x="690" y="282" text-anchor="middle">point-in-time state per tx identifier</text>
+
+      <!-- reconciliation -->
+      <rect class="box-fill box-stroke" x="580" y="340" width="220" height="100" rx="6"/>
+      <text class="title-text" x="690" y="366" text-anchor="middle">reconciliation.js</text>
+      <text x="690" y="384" text-anchor="middle">current slot (29d) +</text>
+      <text x="690" y="402" text-anchor="middle">full version history (29f)</text>
+      <text class="note" x="690" y="420" text-anchor="middle">detect only, never auto-fix</text>
+
+      <!-- auditor GUI -->
+      <rect class="box-fill box-stroke" x="860" y="340" width="200" height="100" rx="6"/>
+      <text class="title-text" x="960" y="366" text-anchor="middle">auditor-gui</text>
+      <text x="960" y="384" text-anchor="middle">read-only comparator</text>
+      <text class="note" x="960" y="402" text-anchor="middle">Task 29e (amended scope)</text>
+      <text class="note" x="960" y="420" text-anchor="middle">recompute vs. chain, independently</text>
+
+      <!-- Devnet stack note -->
+      <rect x="580" y="470" width="500" height="80" rx="8" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="4 4" opacity="0.6"/>
+      <text class="note" x="600" y="492" text-anchor="start" opacity="0.8">Local devnet: midnight-node (:9944), midnight-indexer (:8088),</text>
+      <text class="note" x="600" y="508" text-anchor="start" opacity="0.8">midnight-proof-server (:6300) — podman-compose, per-worktree.</text>
+      <text class="note" x="600" y="524" text-anchor="start" opacity="0.8">Not yet pointed at Preprod (ledger 8 pin vs. Preprod's ledger 9).</text>
+
+      <!-- Arrows -->
+      <defs>
+        <marker id="ov1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+        </marker>
+      </defs>
+      <line x1="220" y1="90" x2="298" y2="100" class="box-stroke" marker-end="url(#ov1)"/>
+      <line x1="220" y1="155" x2="298" y2="130" class="box-stroke" marker-end="url(#ov1)"/>
+      <line x1="410" y1="160" x2="410" y2="218" class="box-stroke" marker-end="url(#ov1)"/>
+      <text class="label" x="420" y="195" text-anchor="start">1. enqueue, await settlement</text>
+      <line x1="520" y1="265" x2="578" y2="130" class="box-stroke" marker-end="url(#ov1)"/>
+      <text class="label" x="560" y="200" text-anchor="middle">2. batched flush</text>
+      <path d="M298,240 C240,280 240,340 298,370" class="box-stroke" marker-end="url(#ov1)"/>
+      <text class="label" x="200" y="300" text-anchor="middle">3. same handler:</text>
+      <text class="label" x="200" y="314" text-anchor="middle">append + markSettled</text>
+      <text class="label" x="200" y="328" text-anchor="middle">(after settlement confirms)</text>
+      <line x1="690" y1="170" x2="690" y2="218" class="box-stroke" marker-end="url(#ov1)"/>
+      <line x1="690" y1="300" x2="690" y2="338" class="box-stroke" marker-end="url(#ov1)"/>
+      <line x1="800" y1="390" x2="858" y2="390" class="box-stroke" marker-end="url(#ov1)"/>
+      <line x1="520" y1="385" x2="578" y2="410" class="box-stroke-blue" marker-end="url(#ov1)"/>
+      <text class="label-blue" x="540" y="430" text-anchor="middle">reconciliation also</text>
+      <text class="label-blue" x="540" y="444" text-anchor="middle">reads content-store</text>
+      <line x1="960" y1="365" x2="520" y2="385" class="box-stroke-blue" marker-end="url(#ov1)"/>
+    </svg>
+    <figcaption>
+      <strong>What this shows:</strong> the write path is synchronous from the
+      caller's view (one HTTP request, one eventual response) but the three
+      numbered steps happen in a strict order: (1) the circuit call's raw
+      arguments go into the commit-queue's own <code>pending_commits</code> table
+      and the request awaits settlement — nothing is written to content-store yet;
+      (2) a batched flush (debounced ~150ms, so concurrent writes can share one
+      transaction) submits to chain via <code>withContractScopedTransaction</code>;
+      (3) only once that specific call's settlement is confirmed does the <em>same
+      request handler</em> append the content-store version and immediately mark it
+      <code>SETTLED</code>, using the now-known <code>settlementTxRef</code>. The
+      two stores are linked only by convention (both calls happen in the same
+      handler) — commit-queue.js itself never imports or touches content-store.js.
+      Reconciliation (middle-right) and the auditor GUI (right) both run on their
+      own schedule, independent of this write path.
+    </figcaption>
+  </figure>
+</main>
+</body>
+</html>

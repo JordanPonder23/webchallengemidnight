@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DUST queue &amp; settlement</title>
+<style>
+  :root { --bg:#ffffff; --fg:#1a1a1a; --muted:#6b7280; --surface:#f3f4f6; --accent:#b45309; --bad:#b91c1c; --good:#15803d; }
+  :root:not([data-theme="light"]) { @media (prefers-color-scheme: dark) {
+    --bg:#15181c; --fg:#e8e8e8; --muted:#9aa1ab; --surface:#20242a; --accent:#f59e0b; --bad:#f87171; --good:#4ade80; } }
+  :root[data-theme="dark"] { --bg:#15181c; --fg:#e8e8e8; --muted:#9aa1ab; --surface:#20242a; --accent:#f59e0b; --bad:#f87171; --good:#4ade80; }
+  html, body { background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; margin:0; padding:0; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  p.lede { color: var(--muted); font-size: 0.95rem; margin-top: 0; max-width: 820px; line-height: 1.5; }
+  figure { margin: 36px 0; padding: 0; }
+  figure svg { width: 100%; height: auto; display: block; color: var(--fg); }
+  figcaption { margin-top: 10px; font-size: 0.88rem; color: var(--muted); line-height: 1.5; max-width: 920px; }
+  .box-fill { fill: var(--surface); }
+  .box-stroke { fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .box-stroke-good { fill: none; stroke: var(--good); stroke-width: 1.5; }
+  .box-stroke-bad { fill: none; stroke: var(--bad); stroke-width: 1.5; }
+  text { font-size: 12.5px; }
+  .label { font-size: 11.5px; fill: var(--muted); }
+  .label-good { font-size: 11.5px; fill: var(--good); }
+  .label-bad { font-size: 11.5px; fill: var(--bad); }
+  .title-text { font-weight: 600; }
+  .note { font-size: 11px; fill: var(--muted); }
+  h2.fig-title { font-size: 1rem; margin: 0 0 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Durable commit queue, batching, and DUST-aware retry (§6)</h1>
+  <p class="lede">
+    Committing is a write with a real DUST cost. The queue must be crash-safe, every
+    version row has an explicit settlement state, and flushing a batch through
+    <code>withContractScopedTransaction</code> pays the flat per-tx overhead once
+    instead of once per commitment.
+  </p>
+
+  <figure>
+    <h2 class="fig-title">1. Settlement states</h2>
+    <svg viewBox="0 0 900 160" role="img"
+         aria-label="A version row starts PENDING_SETTLEMENT when written, and moves to SETTLED with an on-chain tx reference once a batched flush confirms. Nothing is silently un-anchored without being visible and queryable as pending.">
+      <defs>
+        <marker id="dq1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+        </marker>
+      </defs>
+      <rect class="box-fill box-stroke" x="40" y="40" width="300" height="80" rx="6"/>
+      <text class="title-text" x="190" y="68" text-anchor="middle">PENDING_SETTLEMENT</text>
+      <text class="note" x="190" y="86" text-anchor="middle">durable DB row — survives a crash</text>
+      <text class="note" x="190" y="104" text-anchor="middle">(queue is DB-backed, not Redis-only)</text>
+
+      <line x1="340" y1="80" x2="540" y2="80" class="box-stroke" marker-end="url(#dq1)"/>
+      <text class="label" x="440" y="68" text-anchor="middle">batched flush confirms</text>
+
+      <rect class="box-fill box-stroke-good" x="560" y="40" width="300" height="80" rx="6"/>
+      <text class="title-text" x="710" y="68" text-anchor="middle">SETTLED</text>
+      <text class="note" x="710" y="86" text-anchor="middle">+ settlementTxRef (per version)</text>
+      <text class="note" x="710" y="104" text-anchor="middle">now checkable by reconciliation</text>
+    </svg>
+  </figure>
+
+  <figure>
+    <h2 class="fig-title">2. DUST go/no-go decision (confirmed from ledger source, §6)</h2>
+    <svg viewBox="0 0 1040 420" role="img"
+         aria-label="Before flushing, check the required fee against the identity's DUST cap and current balance. If the required fee exceeds the cap, this is a permanent failure needing more NIGHT registered, not a retry. If the fee is within cap but balance is insufficient, compute an exact retry delay from the generation rate. If a drafted transaction's ctime is older than the DUST grace period, it's hard-rejected regardless of balance, handled separately by refreshing ctime and resubmitting.">
+      <defs>
+        <marker id="dq2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+        </marker>
+      </defs>
+
+      <rect class="box-fill box-stroke" x="400" y="20" width="240" height="60" rx="6"/>
+      <text class="title-text" x="520" y="46" text-anchor="middle">flush attempt</text>
+      <text class="note" x="520" y="64" text-anchor="middle">required_fee for this batch</text>
+
+      <line x1="520" y1="80" x2="520" y2="118" class="box-stroke" marker-end="url(#dq2)"/>
+      <rect class="box-fill box-stroke" x="400" y="120" width="240" height="60" rx="6"/>
+      <text x="520" y="146" text-anchor="middle">required_fee &gt; cap?</text>
+      <text class="note" x="520" y="164" text-anchor="middle">cap = stars × 5e9 Specks</text>
+
+      <line x1="480" y1="180" x2="260" y2="240" class="box-stroke" marker-end="url(#dq2)"/>
+      <text class="label" x="340" y="205" text-anchor="middle">yes</text>
+      <rect class="box-fill box-stroke-bad" x="40" y="240" width="320" height="80" rx="6"/>
+      <text class="label-bad title-text" x="200" y="266" text-anchor="middle">permanent failure, this identity</text>
+      <text class="note" x="200" y="284" text-anchor="middle">needs more NIGHT registered —</text>
+      <text class="note" x="200" y="302" text-anchor="middle">do NOT requeue; surface to a human</text>
+
+      <!-- Fourth branch, confirmed in dust-policy.js but missing from the first version of this diagram -->
+      <rect class="box-fill box-stroke-bad" x="40" y="150" width="320" height="60" rx="6"/>
+      <text class="label-bad title-text" x="200" y="172" text-anchor="middle">also permanent failure: ratePerSecond ≤ 0</text>
+      <text class="note" x="200" y="190" text-anchor="middle">zero NIGHT registered — can never accrue at all</text>
+      <text class="note" x="200" y="140" text-anchor="middle">(distinct from the cap check — a tiny-but-nonzero rate could still</text>
+
+      <line x1="560" y1="180" x2="780" y2="240" class="box-stroke" marker-end="url(#dq2)"/>
+      <text class="label" x="700" y="205" text-anchor="middle">no</text>
+      <rect class="box-fill box-stroke" x="640" y="240" width="320" height="60" rx="6"/>
+      <text x="800" y="266" text-anchor="middle">current_balance &lt; required_fee?</text>
+
+      <line x1="800" y1="300" x2="800" y2="338" class="box-stroke" marker-end="url(#dq2)"/>
+      <rect class="box-fill box-stroke" x="640" y="340" width="320" height="70" rx="6"/>
+      <text class="title-text" x="800" y="364" text-anchor="middle">yes → exact retry delay</text>
+      <text class="note" x="800" y="382" text-anchor="middle">ceil((required_fee − balance) / rate_per_sec)</text>
+
+      <rect x="40" y="340" width="320" height="70" rx="6" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="4 4" opacity="0.7"/>
+      <text class="note" x="200" y="364" text-anchor="middle" opacity="0.85">no → flush now</text>
+      <text class="note" x="200" y="382" text-anchor="middle" opacity="0.85">balance source of truth: wallet SDK,</text>
+      <text class="note" x="200" y="398" text-anchor="middle" opacity="0.85">not the indexer's upper-bound estimate</text>
+
+      <rect x="420" y="20" width="0" height="0"/>
+      <rect x="660" y="20" width="360" height="80" rx="8" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="6 5"/>
+      <text class="label-good title-text" x="680" y="42" text-anchor="start" style="fill:var(--accent)">separate failure mode</text>
+      <text x="680" y="62" text-anchor="start" style="fill:var(--accent)" font-size="11.5">drafted tx's ctime older than dust_grace_period</text>
+      <text x="680" y="78" text-anchor="start" style="fill:var(--accent)" font-size="11.5">(3h genesis default) → hard-rejected regardless</text>
+      <text x="680" y="94" text-anchor="start" style="fill:var(--accent)" font-size="11.5">of balance. Refresh ctime and resubmit, don't retry blindly.</text>
+    </svg>
+    <figcaption>
+      <strong>What this shows:</strong> this is not a guessed backoff scheme — every
+      branch traces to a confirmed ledger-source fact: DUST accrues continuously,
+      <code>value(t) = min(stars × 8267 Specks/sec × t, stars × 5e9 Specks)</code>, so
+      time-to-cap is ~1 week regardless of NIGHT amount (more NIGHT = bigger tank, not
+      a faster fill, relatively). <strong>Not yet verified</strong> against a live
+      non-devnet network's governance-adjusted parameters — flagged in
+      <code>docs/midnight-context/05-open-questions.md</code>.
+    </figcaption>
+  </figure>
+</main>
+</body>
+</html>

@@ -1,0 +1,5 @@
+npm error code ETARGET
+npm error notarget No matching version found for @midnight-ntwrk/ledger-v9@^0.1.0-alpha.1.
+npm error notarget In most cases you or one of your dependencies are requesting
+npm error notarget a package version that doesn't exist.
+npm error A complete log of this run can be found in: /home/jponder23/.npm/_logs/2026-08-30T02_45_03_402Z-debug-0.log

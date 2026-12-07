@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Write path &amp; reconciliation</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1a1a1a;
+    --muted: #6b7280;
+    --surface: #f3f4f6;
+    --accent: #b45309;
+  }
+  :root:not([data-theme="light"]) {
+    @media (prefers-color-scheme: dark) {
+      --bg: #15181c;
+      --fg: #e8e8e8;
+      --muted: #9aa1ab;
+      --surface: #20242a;
+      --accent: #f59e0b;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15181c;
+    --fg: #e8e8e8;
+    --muted: #9aa1ab;
+    --surface: #20242a;
+    --accent: #f59e0b;
+  }
+  html, body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    margin: 0;
+    padding: 0;
+  }
+  main {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 32px 16px 64px;
+  }
+  h1 {
+    font-size: 1.4rem;
+    margin-bottom: 4px;
+  }
+  p.lede {
+    color: var(--muted);
+    font-size: 0.95rem;
+    margin-top: 0;
+    max-width: 760px;
+    line-height: 1.5;
+  }
+  figure {
+    margin: 36px 0;
+    padding: 0;
+  }
+  figure svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    color: var(--fg);
+  }
+  figcaption {
+    margin-top: 10px;
+    font-size: 0.88rem;
+    color: var(--muted);
+    line-height: 1.5;
+    max-width: 880px;
+  }
+  .box-fill { fill: var(--surface); }
+  .box-stroke { fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .box-stroke-amber { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 5; }
+  text { font-size: 12.5px; }
+  .label { font-size: 11.5px; fill: var(--muted); }
+  .label-amber { font-size: 11.5px; fill: var(--accent); }
+  .title-text { font-weight: 600; }
+  .note { font-size: 11px; fill: var(--muted); }
+  h2.fig-title { font-size: 1rem; margin: 0 0 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>How a write actually reaches the chain, and what gets checked afterward</h1>
+  <p class="lede">
+    Two mechanisms, drawn separately because they run independently: the write path
+    (every submit, synchronous from the caller's point of view, batched under the hood
+    to save DUST), and the reconciliation sweep (a background job that re-checks work
+    already done). <strong>Updated 2026-12-06:</strong> figure 2 originally marked a gap
+    (older versions weren't re-checked) as a proposed, unbuilt fix — Task 29f shipped it
+    the night of 2026-12-02/03 (514/514 regression green), so figure 2 now shows that
+    path as built, not proposed.
+  </p>
+
+  <figure>
+    <h2 class="fig-title">1. The write path</h2>
+    <svg viewBox="0 0 1040 300" role="img"
+         aria-label="A client-signed write is enqueued with its exact arguments, replayed verbatim by a batched flush into a chain transaction, and only after that transaction confirms does the content store get a new row written from the same original payload.">
+      <defs>
+        <marker id="arrow1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+        </marker>
+        <marker id="arrowAmber1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/>
+        </marker>
+      </defs>
+
+      <!-- Box A: Client -->
+      <rect class="box-fill box-stroke" x="20" y="110" width="160" height="80" rx="6"/>
+      <text class="title-text" x="100" y="138" text-anchor="middle">Client</text>
+      <text x="100" y="156" text-anchor="middle">signs write</text>
+      <text x="100" y="172" text-anchor="middle">(value, salt, sig)</text>
+
+      <!-- Box B: commit-queue -->
+      <rect class="box-fill box-stroke" x="250" y="110" width="160" height="80" rx="6"/>
+      <text class="title-text" x="330" y="138" text-anchor="middle">commit-queue.js</text>
+      <text x="330" y="156" text-anchor="middle">enqueue(args)</text>
+      <text x="330" y="172" text-anchor="middle">— captured verbatim</text>
+
+      <!-- Box C: commit-flush -->
+      <rect class="box-fill box-stroke" x="480" y="110" width="170" height="80" rx="6"/>
+      <text class="title-text" x="565" y="138" text-anchor="middle">commit-flush.js</text>
+      <text x="565" y="156" text-anchor="middle">debounced batch</text>
+      <text x="565" y="172" text-anchor="middle">flush (~150ms window)</text>
+
+      <!-- Box D: Chain -->
+      <rect class="box-fill box-stroke" x="740" y="20" width="260" height="90" rx="6"/>
+      <text class="title-text" x="870" y="42" text-anchor="middle">Chain</text>
+      <text x="870" y="60" text-anchor="middle">taskCommitments[key] =</text>
+      <text x="870" y="76" text-anchor="middle">persistentCommit(value, salt)</text>
+      <text class="note" x="870" y="96" text-anchor="middle">overwrites the prior entry for this key</text>
+
+      <!-- Box E: content-store -->
+      <rect class="box-fill box-stroke" x="740" y="190" width="260" height="90" rx="6"/>
+      <text class="title-text" x="870" y="212" text-anchor="middle">content-store.js</text>
+      <text x="870" y="230" text-anchor="middle">appendVersion(value, salt)</text>
+      <text x="870" y="246" text-anchor="middle">→ markSettled(txRef)</text>
+      <text class="note" x="870" y="266" text-anchor="middle">new row, never an update-in-place</text>
+
+      <!-- Arrows: main flow -->
+      <line x1="180" y1="150" x2="248" y2="150" class="box-stroke" marker-end="url(#arrow1)"/>
+      <text class="label" x="214" y="138" text-anchor="middle">submitTask(value, salt, sig)</text>
+
+      <line x1="410" y1="150" x2="478" y2="150" class="box-stroke" marker-end="url(#arrow1)"/>
+      <text class="label" x="444" y="138" text-anchor="middle">replay stored args</text>
+
+      <line x1="650" y1="140" x2="738" y2="80" class="box-stroke" marker-end="url(#arrow1)"/>
+      <text class="label" x="705" y="100" text-anchor="middle">withContractScopedTransaction</text>
+
+      <line x1="870" y1="110" x2="870" y2="188" class="box-stroke" marker-end="url(#arrow1)"/>
+      <text class="label" x="905" y="153" text-anchor="start">only after the</text>
+      <text class="label" x="905" y="166" text-anchor="start">chain confirms</text>
+
+      <!-- Amber lineage arrow: same payload -->
+      <path d="M330,190 C330,270 560,270 738,245" class="box-stroke-amber" marker-end="url(#arrowAmber1)"/>
+      <text class="label-amber" x="500" y="286" text-anchor="middle">same value + salt — never re-read from the database</text>
+    </svg>
+    <figcaption>
+      <strong>What this shows:</strong> the value that lands on-chain is the exact
+      payload captured the moment the request was enqueued. The content-store row is
+      written afterward, from that same in-memory payload — not by reading the
+      database back. There's no step where a database read decides what gets
+      committed, which is why editing the content store after the fact can't change
+      what was already sent to the chain.
+    </figcaption>
+  </figure>
+
+  <figure>
+    <h2 class="fig-title">2. What reconciliation checks today (full-history, Task 29f shipped)</h2>
+    <svg viewBox="0 0 1040 420" role="img"
+         aria-label="Reconciliation recomputes the current version against the chain's current commitment slot, and separately recomputes every older version against its own settlement transaction, fetched from the indexer by that version's settlementTxRef. Both paths were built: current-version checking in Task 29d, full-history checking in Task 29f.">
+      <defs>
+        <marker id="arrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+        </marker>
+        <marker id="arrowAmber2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/>
+        </marker>
+      </defs>
+
+      <text class="note" x="20" y="20" text-anchor="start">content_versions rows — recordId = task:X</text>
+
+      <!-- v1 (oldest, now solid -- checked) -->
+      <rect class="box-fill box-stroke" x="20" y="40" width="260" height="70" rx="6"/>
+      <text x="150" y="68" text-anchor="middle">v1 — SETTLED</text>
+      <text class="note" x="150" y="86" text-anchor="middle">settlementTxRef = 0xaa1…</text>
+
+      <!-- v2 (now solid -- checked) -->
+      <rect class="box-fill box-stroke" x="20" y="140" width="260" height="70" rx="6"/>
+      <text x="150" y="168" text-anchor="middle">v2 — SETTLED</text>
+      <text class="note" x="150" y="186" text-anchor="middle">settlementTxRef = 0xbb2…</text>
+
+      <!-- v3 current (solid) -->
+      <rect class="box-fill box-stroke" x="20" y="240" width="260" height="70" rx="6"/>
+      <text class="title-text" x="150" y="268" text-anchor="middle">v3 — SETTLED (current)</text>
+      <text class="note" x="150" y="286" text-anchor="middle">settlementTxRef = 0xcc3…</text>
+
+      <!-- v1/v2 now point into the per-version comparator, not left dangling -->
+      <path d="M280,75 C340,60 380,45 420,45" class="box-stroke" marker-end="url(#arrow2)"/>
+      <path d="M280,175 C340,150 380,95 420,95" class="box-stroke" marker-end="url(#arrow2)"/>
+      <text class="label" x="295" y="60" text-anchor="start">fetched by identifier,</text>
+      <text class="label" x="295" y="74" text-anchor="start">not hash (the gotcha)</text>
+      <text class="label" x="295" y="160" text-anchor="start">fetched by identifier,</text>
+      <text class="label" x="295" y="174" text-anchor="start">not hash (the gotcha)</text>
+
+      <!-- Chain current-slot box -->
+      <rect class="box-fill box-stroke" x="420" y="240" width="240" height="70" rx="6"/>
+      <text class="title-text" x="540" y="265" text-anchor="middle">Chain — current slot</text>
+      <text x="540" y="282" text-anchor="middle">taskCommitments[task:X]</text>
+      <text class="note" x="540" y="298" text-anchor="middle">= commit(v3.value, v3.salt)</text>
+
+      <line x1="280" y1="275" x2="418" y2="275" class="box-stroke" marker-end="url(#arrow2)"/>
+      <text class="label" x="350" y="263" text-anchor="middle">overwrote v1 &amp; v2's slots</text>
+
+      <!-- Reconciliation comparator (current-version path) -->
+      <rect class="box-fill box-stroke" x="760" y="240" width="240" height="70" rx="6"/>
+      <text class="title-text" x="880" y="262" text-anchor="middle">reconciliation (29d)</text>
+      <text x="880" y="279" text-anchor="middle">recompute(v3) vs. chain slot</text>
+      <text class="note" x="880" y="296" text-anchor="middle">every 60s — detect only, never auto-fix</text>
+
+      <line x1="660" y1="275" x2="758" y2="275" class="box-stroke" marker-end="url(#arrow2)"/>
+
+      <text class="label" x="880" y="330" text-anchor="middle">match → nothing happens</text>
+      <text class="label" x="880" y="346" text-anchor="middle">mismatch → logged, surfaced, left for a human</text>
+
+      <!-- Shipped extension box (solid, not ghosted) -->
+      <rect class="box-fill box-stroke" x="420" y="20" width="400" height="190" rx="8"/>
+      <text class="title-text" x="440" y="44" text-anchor="start">per-version comparator — Task 29f, shipped</text>
+      <text x="440" y="66" text-anchor="start">fetches v1 / v2's own settlement tx from the</text>
+      <text x="440" y="82" text-anchor="start">indexer (<code>contractAction(address, offset:</code></text>
+      <text x="440" y="98" text-anchor="start"><code>{transactionOffset: {identifier}}</code>)) and verifies</text>
+      <text x="440" y="114" text-anchor="start">THAT version's committed args — independent of</text>
+      <text x="440" y="130" text-anchor="start">what the live ledger slot currently holds.</text>
+      <text x="440" y="150" text-anchor="start">Pinpoints the exact version index that diverges.</text>
+      <text class="note" x="440" y="170" text-anchor="start">Unreachable settlement tx → distinct "uncheckable"</text>
+      <text class="note" x="440" y="186" text-anchor="start">finding, never a silent pass. 34/34 unit, 514/514 live.</text>
+    </svg>
+    <figcaption>
+      <strong>What this shows:</strong> the chain's own ledger state only ever holds
+      the <em>current</em> commitment for a record — each new write overwrites the
+      last, which is why the current-version check (Task 29d) alone can't see
+      tampering in an old version. Task 29f closed that gap: every non-current
+      SETTLED version is independently checked against its own settlement
+      transaction (fetched by <code>settlementTxRef</code>, which turned out to be a
+      33-byte call <em>identifier</em>, not a 32-byte tx <em>hash</em> — found only by
+      running the query for real). One documented, not-yet-fixed edge case: if
+      batching ever settles two versions of the same record in one transaction, the
+      per-tx snapshot could misattribute — flagged for whoever increases write
+      concurrency, not observed in practice.
+    </figcaption>
+  </figure>
+</main>
+</body>
+</html>

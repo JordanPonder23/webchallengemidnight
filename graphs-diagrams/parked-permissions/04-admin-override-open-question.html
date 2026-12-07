@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADMIN override — open question</title>
+<style>
+  :root { --bg:#ffffff; --fg:#1a1a1a; --muted:#6b7280; --surface:#f3f4f6; --accent:#b45309; --bad:#b91c1c; --good:#15803d; }
+  :root:not([data-theme="light"]) { @media (prefers-color-scheme: dark) {
+    --bg:#15181c; --fg:#e8e8e8; --muted:#9aa1ab; --surface:#20242a; --accent:#f59e0b; --bad:#f87171; --good:#4ade80; } }
+  :root[data-theme="dark"] { --bg:#15181c; --fg:#e8e8e8; --muted:#9aa1ab; --surface:#20242a; --accent:#f59e0b; --bad:#f87171; --good:#4ade80; }
+  html, body { background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; margin:0; padding:0; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  p.lede { color: var(--muted); font-size: 0.95rem; margin-top: 0; max-width: 860px; line-height: 1.5; }
+  figure { margin: 36px 0; padding: 0; }
+  figure svg { width: 100%; height: auto; display: block; color: var(--fg); }
+  figcaption { margin-top: 10px; font-size: 0.88rem; color: var(--muted); line-height: 1.5; max-width: 940px; }
+  .box-fill { fill: var(--surface); }
+  .box-stroke { fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .box-stroke-good { fill: none; stroke: var(--good); stroke-width: 1.5; }
+  .box-stroke-bad { fill: none; stroke: var(--bad); stroke-width: 1.5; stroke-dasharray: 6 5; }
+  text { font-size: 12px; }
+  .label { font-size: 11px; fill: var(--muted); }
+  .label-good { font-size: 11px; fill: var(--good); }
+  .label-bad { font-size: 11px; fill: var(--bad); }
+  .title-text { font-weight: 600; }
+  .note { font-size: 10.5px; fill: var(--muted); }
+  h2.fig-title { font-size: 1rem; margin: 0 0 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Parked idea: ADMIN override ("God mode")</h1>
+  <p class="lede">
+    Raised 2026-11-28, same conversation that produced Tasks 25/26 — explicitly
+    parked, not folded in. Today's reality and the open question are different
+    things; this diagram keeps them visually separate on purpose.
+  </p>
+
+  <figure>
+    <h2 class="fig-title">What's true today vs. what's being asked</h2>
+    <svg viewBox="0 0 1080 360" role="img"
+         aria-label="Today, ADMIN is not a universal override for content. ADMIN unconditionally gates onboarding and config circuits like addContractor and setMemberAccess, but an ADMIN who is not separately listed in approvedContractors cannot call submitTask. So ADMIN already has God mode is not currently true and would itself be a real, deliberate change. The open question is whether ADMIN should unconditionally pass every tier and write check -- Task 25's view-tier ladder, Task 26's AUDITOR write lockout's sibling question for ADMIN, any future Subprocess-scoped gate -- regardless of members or subprocessMembers state. Four sub-questions remain undecided: does override apply to reads only, writes only, or both; does it bypass Task 26-style hard guards the same way; is there a reason an ADMIN should ever be deniable; and how this interacts with the commit-circuit thesis that the write and the authorization check must be the same gated call.">
+      <defs>
+        <marker id="ao1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+        </marker>
+      </defs>
+
+      <rect class="box-fill box-stroke-good" x="20" y="20" width="500" height="140" rx="6"/>
+      <text class="title-text label-good" x="260" y="44" text-anchor="middle">True today — confirmed, not assumed</text>
+      <text x="40" y="66" font-size="11.5">ADMIN unconditionally gates onboarding/config circuits:</text>
+      <text x="40" y="84" font-size="11.5">addContractor, setIdentityStatus, approvePendingOnboard,</text>
+      <text x="40" y="102" font-size="11.5">setMemberAccess, setProjectInfo.</text>
+      <text x="40" y="126" font-size="11.5" font-weight="600">But an ADMIN not separately listed in approvedContractors</text>
+      <text x="40" y="144" font-size="11.5" font-weight="600">CANNOT call submitTask. ADMIN is not content-level override.</text>
+
+      <rect class="box-fill box-stroke-bad" x="560" y="20" width="500" height="140" rx="6"/>
+      <text class="title-text label-bad" x="820" y="44" text-anchor="middle">The question being asked</text>
+      <text x="580" y="66" font-size="11.5">Should ADMIN unconditionally pass EVERY tier/write check —</text>
+      <text x="580" y="84" font-size="11.5">Task 25's view-tier ladder, Task 26's AUDITOR-lockout sibling</text>
+      <text x="580" y="102" font-size="11.5">case for ADMIN, any future Subprocess-scoped gate — regardless</text>
+      <text x="580" y="120" font-size="11.5">of members/subprocessMembers state?</text>
+      <text x="580" y="142" font-size="11.5" font-weight="600">This would be a real, deliberate CHANGE — not a clarification.</text>
+
+      <line x1="520" y1="90" x2="558" y2="90" class="box-stroke" marker-end="url(#ao1)"/>
+      <text class="label" x="540" y="78" text-anchor="middle">if adopted</text>
+
+      <rect x="20" y="190" width="1040" height="150" rx="8" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="4 4" opacity="0.6"/>
+      <text class="label title-text" x="40" y="214" opacity="0.9">Four sub-questions, undecided — needs its own design pass before this is a task</text>
+      <text class="note" x="40" y="236" opacity="0.85">1. Does override apply to reads only, writes only, or both?</text>
+      <text class="note" x="40" y="256" opacity="0.85">2. Does it bypass Task 26-style hard guards (AUDITOR write lockout) the same way, or is that a different class of gate?</text>
+      <text class="note" x="40" y="276" opacity="0.85">3. Is there a reason an ADMIN should ever be deniable — i.e. is "unconditional" actually the right framing at all?</text>
+      <text class="note" x="40" y="296" opacity="0.85">4. How does this square with §1's thesis — "the commit call must go through the same access-gated circuit as the</text>
+      <text class="note" x="60" y="314" opacity="0.85">business write it's attesting to"? An override that skips the gate risks becoming exactly the "bare, ungated anchor</text>
+      <text class="note" x="60" y="332" opacity="0.85">this hash call" pattern PRIVACY-ARCHITECTURE.md §1 says should never exist — worth weighing explicitly, not assumed.</text>
+    </svg>
+    <figcaption>
+      <strong>What this shows:</strong> sub-question 4 isn't in the original
+      BACKLOG.md entry — it's added here because this idea is now being diagrammed
+      alongside the privacy rewrite, and the two designs have a real, undiscussed
+      interaction worth flagging before anyone scopes this as a task.
+    </figcaption>
+  </figure>
+</main>
+</body>
+</html>

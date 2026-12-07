@@ -1,0 +1,135 @@
+body {
+    font-family: -apple-system, system-ui, sans-serif;
+    max-width: 720px;
+    margin: 2rem auto;
+    padding: 0 1rem;
+    color: #1a1a1a;
+}
+header { margin-bottom: 2rem; }
+.subtitle { color: #555; }
+section {
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1.5rem;
+}
+label {
+    display: block;
+    margin: 0.5rem 0 0.25rem;
+    font-weight: 600;
+}
+input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.4rem;
+    font-size: 1rem;
+}
+button {
+    margin-top: 0.75rem;
+    margin-right: 0.5rem;
+    padding: 0.4rem 1rem;
+    cursor: pointer;
+}
+.hint { font-size: 0.9rem; color: #555; }
+.result {
+    background: #f5f5f5;
+    border-radius: 4px;
+    padding: 0.75rem;
+    margin-top: 0.75rem;
+    white-space: pre-wrap;
+    word-break: break-all;
+    min-height: 1.2em;
+}
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 0.75rem;
+    font-size: 0.9rem;
+}
+th, td {
+    text-align: left;
+    padding: 0.35rem 0.5rem;
+    border-bottom: 1px solid #eee;
+}
+tr.use-task-row { cursor: pointer; }
+tr.use-task-row:hover { background: #f0f6ff; }
+.status-pill {
+    display: inline-block;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+.status-PENDING { background: #fff3cd; color: #7a5b00; }
+.status-COMPLETED { background: #d4f4dd; color: #146c2e; }
+.status-FAILED { background: #fbdada; color: #8a1313; }
+
+.status-banner {
+    margin-top: 0.75rem;
+    padding: 0.5rem 0.9rem;
+    border-radius: 6px;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+.status-banner-pending { background: #eee; color: #555; }
+.status-banner-connected { background: #d4f4dd; color: #146c2e; }
+.status-banner-disconnected { background: #fbdada; color: #8a1313; }
+
+select {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.4rem;
+    font-size: 1rem;
+}
+
+.role-pill {
+    display: inline-block;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    background: #e5e9ff;
+    color: #2a3aad;
+}
+.keyid {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.85rem;
+}
+
+.error-banner {
+    background: #fbdada;
+    color: #8a1313;
+    border-radius: 4px;
+    padding: 0.6rem 0.8rem;
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+}
+.success-banner {
+    background: #d4f4dd;
+    color: #146c2e;
+    border-radius: 4px;
+    padding: 0.6rem 0.8rem;
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+}
+.pending-banner {
+    background: #fff3cd;
+    color: #7a5b00;
+    border-radius: 4px;
+    padding: 0.6rem 0.8rem;
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+}
+details.raw-response {
+    margin-top: 0.4rem;
+}
+details.raw-response summary {
+    cursor: pointer;
+    color: #555;
+    font-size: 0.85rem;
+}
+details.raw-response pre {
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-size: 0.85rem;
+}

@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pipeline Audit — Auditor Comparator</title>
+<link rel="stylesheet" href="/style.css">
+<!--
+  Import map so app.js / signing-browser.js can `import ... from
+  '@midnight-ntwrk/compact-runtime'` etc by bare specifier, same as the
+  Node code does, with zero bundler. Every file these resolve to is either
+  an unmodified copy of the real npm package (see NOTES.md for sha256
+  proof) or a small, clearly-commented browser-loader/barrel/stub -- see
+  each vendored file's own header comment for which it is. Unchanged by
+  the Task 29e GUI rewrite -- signing-browser.js still needs these.
+-->
+<script type="importmap">
+{
+  "imports": {
+    "@midnight-ntwrk/onchain-runtime-v3": "/vendor/onchain-runtime-v3/browser-loader.js",
+    "@midnight-ntwrk/compact-runtime": "/vendor/compact-runtime/index.js",
+    "object-inspect": "/vendor/object-inspect/index.js"
+  }
+}
+</script>
+</head>
+<body>
+<header>
+  <h1>Pipeline Audit — Auditor Comparator</h1>
+  <p class="subtitle">
+    Task 29e. Pulls a record's real (value, salt) from the content store
+    via api-server's <code>/api/audit/*</code> surface, and shows it next
+    to the on-chain <code>persistentCommit(value, salt)</code> — match or
+    mismatch. Nothing else: no submission form, no disclosure-log browser.
+  </p>
+  <p class="subtitle">Signing happens in this browser tab, not on any server — see "Task 2" in NOTES.md.</p>
+  <div id="contract-status-banner" class="status-banner status-banner-pending">Checking chain connection…</div>
+</header>
+
+<main>
+  <section>
+    <h2>Identity: act as…</h2>
+    <p class="hint">
+      Every comparison below still requires a real on-chain proof of
+      <code>Role.AUDITOR</code> (the same gate
+      <code>discloseTaskDetails</code> already enforces — see
+      api-server/server.js's own comment on <code>/api/audit/*</code>), so
+      a signer is still required even though this view is otherwise
+      read-only. Pick one of the configured test wallets
+      (<code>wallets/*.env</code>) to drop its seed into the signer field
+      below — a presenter can switch who they're acting as live, with no
+      copy/paste. The keyId shown is computed entirely in this browser tab
+      from the seed; the seed itself never leaves this page. Picking a
+      non-auditor wallet on purpose is a quick way to demo the 403
+      rejection.
+    </p>
+    <label>Wallet <select id="wallet-select"><option value="">-- pick a test wallet --</option></select></label>
+    <div id="wallet-identity" class="result"></div>
+  </section>
+
+  <section>
+    <h2>Compare a record against the chain</h2>
+    <p class="hint">
+      "Record" means one row in the Task 29a content store — a task's
+      private details, one member's access grant, or the project-info
+      singleton. Pulls the full version history (so "per-version salts" is
+      literal, not just the latest) plus this server's own
+      recompute-and-compare of the CURRENT version against the live chain,
+      and any <a href="#reconciliation-note">background reconciliation</a>
+      verdict already on file for it.
+    </p>
+    <label>Record kind
+      <select id="record-kind">
+        <option value="task" selected>Task (private details)</option>
+        <option value="member">Project member access</option>
+        <option value="project-info">Project info</option>
+      </select>
+    </label>
+    <label id="task-id-field">Task ID <input id="record-task-id" placeholder="e.g. gui-probe-task-3"></label>
+    <label id="identity-hash-field" style="display:none">Member identity hash (hex) <input id="record-identity-hash" placeholder="hex keyId of the member"></label>
+    <label id="proof-task-id-field" style="display:none">
+      Proof task ID
+      <input id="record-proof-task-id" placeholder="any existing taskId, used only to prove Role.AUDITOR">
+    </label>
+    <p id="proof-task-id-hint" class="hint" style="display:none">
+      No on-chain <code>Role.AUDITOR</code> gate exists yet for
+      member/project-info records specifically (see api-server/server.js's
+      comment) — any taskId that already exists is used as a stand-in
+      proof anchor. Doesn't need to relate to the record you're comparing.
+    </p>
+    <label>Signer seed <input id="compare-seed" placeholder="pick a wallet above, or paste a seed"></label>
+    <label>Nonce <input id="compare-nonce" type="number" min="1" value="1"></label>
+    <button id="compare-btn">Compare</button>
+    <button id="list-records-btn">List all known records</button>
+    <div id="records-list" class="result"></div>
+    <div id="compare-result" class="result"></div>
+  </section>
+</main>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>

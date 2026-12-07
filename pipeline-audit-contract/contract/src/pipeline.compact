@@ -1,0 +1,118 @@
+// Pipeline Maintenance Audit Contract
+// Fixed: disclose() required for witness-value comparisons in conditionals
+
+pragma language_version >= 0.23;
+
+import CompactStandardLibrary;
+
+// ============================================
+// 1. DATA STRUCTURES
+// ============================================
+
+struct PublicTaskRecord {
+    taskId: Bytes<32>,
+    segmentId: Bytes<32>,
+    contractorName: Bytes<32>,
+    timestamp: Uint<64>,
+    status: Bytes<16>,
+    reportHash: Bytes<32>
+}
+
+struct PrivateTaskDetails {
+    detailedMeasurements: Opaque<"string">,
+    signerSignature: Opaque<"Uint8Array">
+}
+
+struct TaskRecord {
+    pubData: PublicTaskRecord,
+    privData: PrivateTaskDetails
+}
+
+// ============================================
+// 2. LEDGER STATE
+// ============================================
+
+export ledger taskRecords: Map<Bytes<32>, TaskRecord>;
+export ledger approvedContractors: Map<Bytes<32>, Boolean>;
+
+// ============================================
+// 3. CIRCUITS (Logic)
+// ============================================
+
+// Add a contractor to the whitelist
+export circuit addContractor(name: Bytes<32>): [] {
+    approvedContractors.insert(disclose(name), true);
+}
+
+// Submit a new maintenance task
+export circuit submitTask(
+    taskId: Bytes<32>,
+    segmentId: Bytes<32>,
+    contractorName: Bytes<32>,
+    timestamp: Uint<64>,
+    status: Bytes<16>,
+    reportHash: Bytes<32>,
+    detailedMeasurements: Opaque<"string">,
+    signerSignature: Opaque<"Uint8Array">
+): Boolean {
+
+    // 1. Verify Contractor
+    const isApproved = approvedContractors.lookup(disclose(contractorName));
+    if (disclose(isApproved) != true) {
+        return false;
+    }
+
+    // 2. Enforce Immutability
+    const existingRec = taskRecords.lookup(disclose(taskId));
+    // Must disclose the comparison values since they affect control flow
+    if (disclose(existingRec.pubData.taskId) == disclose(taskId)) {
+        return false;
+    }
+
+    // 3. Build Records
+    const publicRec = PublicTaskRecord {
+        taskId: taskId,
+        segmentId: segmentId,
+        contractorName: contractorName,
+        timestamp: timestamp,
+        status: status,
+        reportHash: reportHash
+    };
+
+    const privateRec = PrivateTaskDetails {
+        detailedMeasurements: detailedMeasurements,
+        signerSignature: signerSignature
+    };
+
+    const fullRec = TaskRecord {
+        pubData: publicRec,
+        privData: privateRec
+    };
+
+    // 4. Store
+    taskRecords.insert(disclose(taskId), disclose(fullRec));
+
+    return true;
+}
+
+// Get public status
+export circuit getTaskStatus(taskId: Bytes<32>): PublicTaskRecord {
+    const rec = taskRecords.lookup(disclose(taskId));
+    return rec.pubData;
+}
+
+// Verify signature
+export circuit verifyTask(
+    taskId: Bytes<32>,
+    providedSig: Opaque<"Uint8Array">
+): Boolean {
+    const rec = taskRecords.lookup(disclose(taskId));
+    return rec.privData.signerSignature == providedSig;
+}
+
+// Disclose private details
+export circuit discloseTaskDetails(taskId: Bytes<32>): PrivateTaskDetails {
+    const rec = taskRecords.lookup(disclose(taskId));
+    return rec.privData;
+}
+

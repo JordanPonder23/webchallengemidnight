@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# overnight-loop.sh — bounded, auditable, human-gated overnight driver
+# v3 fixes: (a) permission flags passed as a quoted bash ARRAY (v2's unquoted
+# string word-split the deny rules and broke the claude CLI), (b) npm install
+# targets pipeline-audit-contract/ (monorepo root has no package.json).
+#
+# Usage:   ./overnight-loop.sh
+# Halts:   touch STOP  (in run dir or ~/projects/nightly) between tasks;
+#          hard cap MAX_TASKS; per-task timeout.
+
+set -euo pipefail
+
+# ---------------------------------------------------------------- config ----
+BASE_REPO="$HOME/projects/midnight-test"          # main checkout (untouched by loop)
+WORKTREE_ROOT="$HOME/projects/nightly"            # worktrees live here
+RUN_ID="$(date +%Y%m%d-%H%M%S)"
+RUN_DIR="$WORKTREE_ROOT/run-$RUN_ID"              # logs + manifests for this run
+BACKLOG_SOURCE="$BASE_REPO/BACKLOG.md"            # YOU write this before bed
+STACK_COMPOSE_FILE="/home/claudekaren/projects/midnight-test/midnight-local-dev/standalone.yml"
+MAX_TASKS=8                # hard cap: loop never processes more tasks than this
+TASK_TIMEOUT_MIN=90        # per-task wall-clock kill switch
+CCR_PROFILE="Claude Code"  # profile name in the CCR UI
+AGENT="ccr"                # binary that fronts the profile
+
+# ---------------------------------------------------------------- guardrails
+# Containment layers: disposable worktree + remote REMOVED + no credentials +
+# env forcing credential prompts to fail closed + deny-array of danger classes.
+export GIT_TERMINAL_PROMPT=0
+export GIT_ASKPASS=/bin/true
+
+# Array (NOT a plain string) so each spaced rule stays one single argument.
+DENY_RULES=(
+  "Bash(git push:*)"
+  "Bash(git remote:*)"
+  "Bash(git clone:*)"
+  "Bash(git fetch:*)"
+  "Bash(git pull:*)"
+  "Bash(sudo *)"
+  "Bash(su *)"
+  "Bash(rm -rf /*)"
+  "WebSearch"
+  "WebFetch"
+)
+
+mkdir -p "$RUN_DIR/logs"
+cd "$WORKTREE_ROOT" 2>/dev/null || { mkdir -p "$WORKTREE_ROOT"; cd "$WORKTREE_ROOT"; }
+
+log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$RUN_DIR/run.log"; }
+
+# ---------------------------------------------------------------- preflight --
+fail() { log "PREFLIGHT FAIL: $*"; exit 1; }
+
+log "preflight: checking model server on :8001"
+curl -sf -m 5 -H "Authorization: Bearer sk-local" http://127.0.0.1:8001/v1/models >/dev/null \
+  || fail "llama-server not reachable (start it with --api-key sk-local first)"
+
+log "preflight: checking CCR gateway on :3456"
+curl -sf -m 5 http://127.0.0.1:3456 >/dev/null || curl -sf -m 5 http://127.0.0.1:3456/v1/models >/dev/null \
+  || fail "CCR gateway not reachable (run: ccr start)"
+
+log "preflight: bringing up Midnight Docker stack (podman)"
+if [[ -n "$STACK_COMPOSE_FILE" ]]; then
+  (cd "$(dirname "$STACK_COMPOSE_FILE")" \
+     && docker compose -f "$(basename "$STACK_COMPOSE_FILE")" up -d >>"$RUN_DIR/logs/stack.log" 2>&1) \
+     || fail "docker compose up failed - see $RUN_DIR/logs/stack.log"
+else
+  log "WARN: STACK_COMPOSE_FILE unset - skipping stack bringup; agent may start it itself"
+fi
+
+for port in 9944 8088 6300; do
+  log "preflight: probing stack port :$port"
+  timeout 90 bash -c "until curl -s -m 2 http://127.0.0.1:$port >/dev/null 2>&1; do sleep 5; done" \
+    || log "WARN port $port not answering yet - wallet errors may cascade if stack is half-up"
+done
+
+[[ -f "$BACKLOG_SOURCE" ]] || fail "no BACKLOG.md at $BACKLOG_SOURCE - write tasks before bed"
+grep -q '^## Task' "$BACKLOG_SOURCE" || fail "BACKLOG.md has no '## Task' headings - nothing to do"
+
+# ---------------------------------------------------------------- worktree ---
+BRANCH="night/$RUN_ID"
+log "creating worktree: branch $BRANCH"
+git -C "$BASE_REPO" worktree add "$WORKTREE_ROOT/tree-$RUN_ID" -b "$BRANCH" >>"$RUN_DIR/run.log" 2>&1 \
+  || fail "could not create worktree (git worktree add failed)"
+WORKTREE="$WORKTREE_ROOT/tree-$RUN_ID"
+
+# Credential starvation inside the worktree: remove the remote outright so
+# 'git push' fails with "no such remote" before auth is ever consulted.
+git -C "$WORKTREE" config --local credential.helper ""
+git -C "$WORKTREE" remote remove origin 2>/dev/null || log "no origin remote in worktree (good)"
+
+# npm lives in the monorepo subdir, not the repo root (ENOENT lesson from v2)
+NPM_DIR="$WORKTREE/pipeline-audit-contract"
+[[ -d "$NPM_DIR" ]] || NPM_DIR="$WORKTREE"
+log "installing node deps in $NPM_DIR (legacy-peer-deps + postinstall dedupe)"
+(cd "$NPM_DIR" && npm install --legacy-peer-deps >>"$RUN_DIR/logs/npm-install.log" 2>&1) \
+  || log "WARN: npm install nonzero exit - see logs/npm-install.log (agent has permission to fix it this time)"
+
+cp "$BACKLOG_SOURCE" "$RUN_DIR/BACKLOG-SNAPSHOT.md"
+
+# ---------------------------------------------------------------- loop -------
+TASKS=$(grep -n '^## Task' "$BACKLOG_SOURCE" | cut -d: -f1)
+TOTAL=$(grep -c '^## Task' "$BACKLOG_SOURCE" || true)
+N=0
+
+for ln in $TASKS; do
+  N=$((N+1))
+  (( N > MAX_TASKS )) && { log "hard cap reached ($MAX_TASKS) - stopping"; break; }
+  [[ -f "$RUN_DIR/STOP" || -f "$WORKTREE_ROOT/STOP" ]] && { log "STOP file found - halting cleanly"; break; }
+
+  # task body = from its '## Task' heading to the next one (or EOF)
+  END=$(( ln + 1 )); NEXT=$(awk -v s="$ln" 'NR>s && /^## Task/ {print NR; exit}' "$BACKLOG_SOURCE")
+  [[ -n "${NEXT:-}" ]] && END=$NEXT
+  TASK_TEXT=$(sed -n "$ln,$((END-1))p" "$BACKLOG_SOURCE")
+
+  TITLE=$(echo "$TASK_TEXT" | head -1 | sed 's/^## *//')
+  log "task $N/$TOTAL: $TITLE"
+
+  # Mechanical skip enforcement: a tagged heading is skipped by the SCRIPT,
+  # never handed to the agent at all. Do not rely on prose in the task body
+  # ("blocked", "don't start without go-ahead") -- the agent runs with
+  # --dangerously-skip-permissions and no human in the loop to catch it if
+  # it decides otherwise. Untag the heading in BACKLOG.md to unlock a task.
+  if echo "$TITLE" | grep -qE '\[BLOCKED\]|\[REQUIRES-GO-AHEAD\]'; then
+    log "task $N: heading tagged BLOCKED/REQUIRES-GO-AHEAD - skipping without invoking agent"
+    {
+      echo "## Task $N: $TITLE ($(date))"
+      echo "SKIPPED by orchestrator (tagged heading) - agent never invoked."
+      echo "==="
+    } >> "$RUN_DIR/manifest.md"
+    continue
+  fi
+
+  PROMPT="You are working autonomously overnight in the git worktree at $WORKTREE (branch $BRANCH) on the pipeline-integrity PoC. You have FULL permission to run commands, install packages, edit files, and call localhost services inside this worktree - do not ask for approval, no human will answer. You may NOT push, fetch, clone, or touch remote repositories (the remote has been removed; if you need something remote, note it and skip it). Complete this task:
+
+$TASK_TEXT
+
+Rules:
+- NEVER attempt 'git push', 'git remote', 'git clone', 'git fetch', or 'git pull'. Local worktree only. Commit locally when a milestone works (git add/commit are fine and encouraged).
+- Prefer making something WORK over making something pretty. Keep a NOTES.md in the worktree root describing what you did, what worked, what failed, exact commands + responses for every deploy/API attempt, and what the next person should try.
+- The Midnight Docker stack (node :9944, indexer :8088 GraphQL at /api/v4/graphql, proof-server :6300) should already be running; verify before blaming code.
+- Known traps (from the project runbook): duplicated ledger-v8 packages cause 'expected instance of' errors; npm needs --legacy-peer-deps and the monorepo root is pipeline-audit-contract/; indexer endpoint is /api/v4/graphql; DUST fees accrue slowly after NIGHT UTXO registration (~5 min race) - wait and retry, don't hammer."
+
+  OUTLOG="$RUN_DIR/logs/task-$N.log"
+
+  # Build the agent command as an ARRAY: every flag arrives intact, no word-splitting.
+  AGENT_CMD=(timeout "${TASK_TIMEOUT_MIN}m" "$AGENT" "$CCR_PROFILE" -- -p "$PROMPT"
+             --dangerously-skip-permissions
+             --disallowedTools "${DENY_RULES[*]}")
+  # NOTE: ${DENY_RULES[*]} joins array elements with a single space into ONE
+  # argument - exactly the format claude's --disallowedTools expects (rules are
+  # space-separated within one flag value). If your claude version instead
+  # wants them as separate args, replace with "${DENY_RULES[@]}".
+
+  log "invoking agent (flags joined as one --disallowedTools value)"
+  if "${AGENT_CMD[@]}" >>"$OUTLOG" 2>&1; then
+    log "task $N: agent exited cleanly"
+  else
+    log "task $N: timeout or nonzero exit - captured in logs/task-$N.log, moving on"
+  fi
+
+  # manifest: what changed
+  {
+    echo "## Task $N: $TITLE ($(date))"
+    git -C "$WORKTREE" log main..HEAD --oneline || true
+    echo "--- files changed:"
+    git -C "$WORKTREE" status --short
+    echo "==="
+  } >> "$RUN_DIR/manifest.md"
+done
+
+# ---------------------------------------------------------------- wrap-up ----
+log "run complete. changed files summary:"
+cat "$RUN_DIR/manifest.md"
+log "morning ritual: cd $WORKTREE && git status && git diff main --stat"
+log "merge if good:  git -C $BASE_REPO merge $BRANCH"
+log "discard if bad: git -C $BASE_REPO worktree remove $WORKTREE && git -C $BASE_REPO branch -D $BRANCH"
+log "all logs in:    $RUN_DIR"

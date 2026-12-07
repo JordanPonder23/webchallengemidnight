@@ -1,0 +1,1370 @@
+import CompactStandardLibrary;
+
+// ============================================
+// 1. ENUMS & TYPES
+// ============================================
+
+// Task 12: HR appended at the END of the enum, not inserted alongside
+// AUDITOR/ADMIN -- compactc assigns enum ordinals by declaration order
+// (confirmed via a scratch compile's compiler/contract-info.json before
+// touching this file), and CONTRACTOR=0/AUDITOR=1/ADMIN=2 are already
+// hardcoded as that exact ordinal mapping in api-server/server.js's
+// ROLE_ENUM and every signing helper's call sites. Appending preserves
+// those three ordinals byte-for-byte; HR simply becomes ordinal 3. (This
+// task's enum/ledger shape change still forces a fresh deploy regardless --
+// see the standing "schema change -> redeploy" trap -- this just means the
+// NEW demo world's CONTRACTOR/AUDITOR/ADMIN values match the OLD one's, so
+// nothing downstream has to change its role-ordinal constants.)
+enum Role {
+    CONTRACTOR,
+    AUDITOR,
+    ADMIN,
+    HR
+}
+
+enum Status {
+    PENDING,
+    COMPLETED,
+    FAILED
+}
+
+// Disclosure granularity v0: which slice of a task's PrivateTaskDetails a
+// disclose call actually reveals. REPORT_HASH/MEASUREMENTS return the other
+// field zeroed/placeholder'd (see discloseTaskDetails) rather than the full
+// struct every disclose used to return -- an auditor who only needs to
+// verify a report hash no longer has to also pull the raw measurements
+// string, and vice versa.
+enum DisclosureField {
+    REPORT_HASH,
+    MEASUREMENTS,
+    ALL
+}
+
+// Task 21: project-level access, a dimension SEPARATE from the global
+// `Role` enum above. `Role` still gates organizational-level privileges
+// (HR never reaching task content, etc) -- unchanged. `AccessLevel` is
+// the finer-grained "of the people eligible to be granted project access,
+// who actually has it, and at what level" dimension layered on top.
+// NONE is an explicit member (not just "absent from the map") so a
+// revocation can be recorded as a real, intentional value -- the same
+// "never granted" vs "granted then revoked" distinction Task 11 already
+// established for identityStatus, and for the same reason: an observer
+// reading `members.lookup(id)` for a never-granted id gets a clean
+// `Map.lookup` throw (same "check .member() first" discipline as every
+// other map in this contract), while a revoked id instead gets back a
+// real, explicit NONE -- the two are not the same thing, and collapsing
+// them to "absent either way" would lose that distinction both live and
+// in the historical log below. Only VIEWER/CONTRIBUTOR exist beyond NONE
+// for now (read vs read+write) -- growing this later is the standard
+// enum-change -> recompile -> redeploy cost already paid by every prior
+// ledger-shape change in this file, not attempted speculatively here.
+enum AccessLevel {
+    NONE,
+    VIEWER,
+    CONTRIBUTOR
+}
+
+// Task 29b (PRIVACY-ARCHITECTURE.md Section 1/3/5/10): the real, committed
+// shape of a task record. Replaces PublicTaskRecord/PrivateTaskDetails/
+// TaskRecord (deleted -- nothing references them anymore; the actual
+// content now lives ONLY in the api-server's durable content store,
+// api-server/content-store.js, keyed by `task:<taskId>`). This struct is
+// the `value: T` fed to `persistentCommit<T>(value, rand)` in submitTask --
+// never disclosed, never written to the ledger directly, only its
+// commitment hash is.
+//
+// `measurementsHash: Bytes<32>` instead of the old `measurements:
+// Opaque<"string">` is NOT a style choice -- it's forced by a confirmed
+// compiler limitation (verified 2026-11-29 via a real scratch compile,
+// not guessed): `persistentCommit`/`persistentHash` both reject ANY type
+// containing `Opaque<"string">`, directly or nested in a struct
+// ("persistentCommit cannot be applied to a first argument containing
+// opaque JavaScript values"). An opaque string can never be hashed/
+// committed in-circuit at all, by any route. The fix reuses this file's
+// own pre-existing idiom for exactly this situation -- `reportHash:
+// Bytes<32>` was ALREADY a pre-hashed-off-chain digest, never a raw
+// report; `measurementsHash` just applies the same idiom to the one field
+// that wasn't already following it. The api-server computes it as
+// `SHA256(utf8(measurements))` off-chain (api-server/signing.js's
+// `contentHash`, shared by the signing side and the server side so they
+// can never drift) and passes ONLY the hash into this circuit -- the raw
+// measurements string now never enters the proving system at all, which
+// is a strictly stronger privacy property than "witness-held but present"
+// AND incidentally resolves Task 29a's own flagged "canonical
+// serialization of `value`" open point for every field of this struct:
+// there is no JSON-serialization ambiguity for a Compact struct of
+// Bytes<32>/Uint<64>/enum fields, since the compiler's own struct-to-field
+// encoding is what persistentCommit hashes, not any JSON text.
+struct TaskCommitValue {
+    taskId: Bytes<32>,
+    segmentId: Bytes<32>,
+    contractorId: Bytes<32>,
+    timestamp: Uint<64>,
+    status: Status,
+    reportHash: Bytes<32>,
+    measurementsHash: Bytes<32>
+}
+
+// Task 29b: the committed shape for setMemberAccess. Just the level --
+// `targetKeyId` is already the ANCHOR (the map key `memberCommitments` is
+// keyed on below), so repeating it inside the committed value would be
+// redundant, not additional binding.
+struct MemberAccessCommitValue {
+    level: AccessLevel
+}
+
+// Task 29b: the committed shape for setProjectInfo. Same forced
+// Opaque-can't-be-hashed constraint as TaskCommitValue above -- all three
+// fields are raw strings in the old design, so all three need an
+// off-chain-computed Bytes<32> digest instead of the raw value. Kept as
+// three separate hash fields (not one combined digest) rather than
+// collapsing to a single whole-object hash: this mirrors the content
+// store's own `{name, description, scope}` shape field-for-field, and
+// keeps the door open for a future selective-disclosure need (e.g.
+// proving just `scopeHash` matches without touching name/description) --
+// per this task's own instruction to flag rather than silently foreclose
+// a later option.
+struct ProjectInfoCommitValue {
+    nameHash: Bytes<32>,
+    descriptionHash: Bytes<32>,
+    scopeHash: Bytes<32>
+}
+
+// Task 21: one entry in the append-only historical membership log (see
+// `membershipLog` below). Deliberately holds only authorization metadata
+// -- an opaque identity hash, [originally] an access-level ordinal, and
+// the opaque identity hash of the admin who set it -- never task content,
+// same privacy shape Task 16 already confirmed SAFE for roleRegistry/
+// identityStatus (the two existing fields this struct's shape most
+// resembles). No `action` (grant/revoke/change) field: the recorded
+// `level` already carries that information (NONE *is* a revocation,
+// per AccessLevel's own comment above), so a separate action enum would
+// be redundant state to keep in sync, not new information -- an off-chain
+// reader reconstructs "what kind of change was this" by comparing to
+// that identity's previous log entry, if it cares.
+//
+// Task 29b: `level: AccessLevel` -> `levelCommitment: Bytes<32>`. This is
+// not optional cleanup -- if this log kept writing the real AccessLevel in
+// the clear, it would leak the EXACT content `memberCommitments` below was
+// just rewritten to hide, through a back door this task would otherwise
+// have missed (Task 16/27's "never task content" framing for this struct
+// was written when `level` genuinely was safe metadata, before Section 1
+// of PRIVACY-ARCHITECTURE.md redefined "content" to include AccessLevel
+// values too). `levelCommitment` is the SAME `persistentCommit(value,
+// rand)` setMemberAccess computes for `memberCommitments` in the same
+// call -- one commitment, written to two places, not two independent
+// commitments that could drift.
+struct MembershipLogEntry {
+    identityHash: Bytes<32>,
+    levelCommitment: Bytes<32>,
+    actingAdmin: Bytes<32>
+}
+
+// A caller's real identity is their Jubjub public key (pubKeyX, pubKeyY).
+// `Bytes<32>` "keys" throughout this contract (roleRegistry/approvedContractors/
+// nonces/disclosureLog) are persistentHash(pubKeyX, pubKeyY) -- a deterministic
+// fingerprint of the actual key, never a caller-chosen label. See NOTES.md
+// ("Task 1: signature scheme") for the full design and why.
+struct PubKeyBytes {
+    x: Field,
+    y: Field
+}
+
+// The message struct bound into the Schnorr challenge for every signed call.
+// Binding sigR + the claimed pubkey + nonce + a per-circuit payloadDigest
+// means: a signature cannot be replayed under a different pubkey, a
+// different nonce, or against a different/tampered payload -- any change to
+// any of those changes the challenge, which breaks the Schnorr equation.
+struct ChallengeMsg {
+    sigRx: Field,
+    sigRy: Field,
+    pubKeyX: Field,
+    pubKeyY: Field,
+    nonce: Uint<64>,
+    payloadDigest: Field
+}
+
+// ============================================
+// 2. LEDGER STATE
+// ============================================
+
+// Task 30: exported (per Task 27's audit -- `export` has zero bearing on
+// actual on-chain privacy, it only controls whether the generated TS
+// `ledger()` decoder exposes an accessor; see taskCommitments's own
+// comment below for the precedent this follows) so api-server's new
+// off-chain fast pre-check (api-server/fast-verify.js) can read this map
+// directly via `midnightClient.getLedgerState()` instead of needing a
+// real circuit call just to answer "does this keyId already hold a
+// role/is it AUDITOR." No circuit logic, assert messages, or on-chain
+// values change -- confirmed by a full recompile diff (see NOTES.md
+// "Task 30") showing every circuit's own .zkir/keys byte-identical to the
+// pre-export build; only `contract-info.json`'s `exported` flags and the
+// generated `Ledger` TS type gain new fields.
+export ledger roleRegistry: Map<Bytes<32>, Role>;
+// Task 29b: replaces `taskRecords: Map<Bytes<32>, TaskRecord>` (plain
+// content, deleted). Holds ONLY `persistentCommit(TaskCommitValue, rand)`
+// per taskId -- the real task content (public shape + reportHash +
+// measurements) lives exclusively in api-server/content-store.js's
+// `task:<taskId>` record now. Exported for the same reason `members`/
+// `membershipLog` already were below: Task 27's audit found `export` has
+// zero bearing on actual on-chain privacy (every full node already sees
+// every ledger field regardless), so exporting a Bytes<32>-valued,
+// taskId-keyed map (taskId already being a public identifier throughout
+// this API, same as `roleRegistry`'s own un-exported-but-still-public-at-
+// the-node-level keys) is purely a TypeScript SDK convenience, not a new
+// privacy decision.
+export ledger taskCommitments: Map<Bytes<32>, Bytes<32>>;
+// Task 30: exported -- same rationale as roleRegistry's own comment above.
+export ledger approvedContractors: Map<Bytes<32>, Boolean>;
+ledger adminBootstrapped: Boolean;
+
+// Replay defense: per-signer last-used nonce (recommended: caller-side wall
+// clock ms). A call is only accepted if its nonce is strictly greater than
+// the signer's previously-accepted nonce.
+// Task 30: exported -- same rationale as roleRegistry's own comment above
+// (api-server/fast-verify.js's replay-nonce re-check needs to read a
+// signer's last-accepted nonce off-chain, the same map verifySignedCaller
+// itself consults in-circuit).
+export ledger nonces: Map<Bytes<32>, Uint<64>>;
+
+// On-chain audit trail: which verified signer disclosed which task's private
+// details. This is the literal "disclosure records the verified signer"
+// requirement -- not just something the API response claims, but a ledger
+// fact anyone can read back.
+ledger disclosureLog: Map<Bytes<32>, Bytes<32>>;
+
+// Companion audit trail (disclosure granularity v0): which field *level* the
+// most recent disclosure of a given task actually revealed. Separate map,
+// not a change to disclosureLog's existing Bytes<32> value type, so the
+// prior map's shape (and anything already decoding it) stays untouched.
+ledger disclosedFieldLog: Map<Bytes<32>, DisclosureField>;
+
+// Task 11: universal active/inactive status for ANY keyId -- contractor,
+// auditor, admin alike. `true` = active. This is a generic revocation
+// primitive, deliberately NOT a per-role bolt-on (no separate
+// "activeContractors"/"activeAuditors" map): one gate, checked by every
+// identity-bearing circuit below, regardless of what role the keyId holds.
+//
+// Default for an absent key is INACTIVE (see isActive below) -- but
+// bootstrapAdmin/onboardUser/addContractor all now explicitly insert a
+// `true` entry here the moment they create a keyId, so every identity that
+// has ever been granted a role or whitelisted through this contract is
+// active immediately, exactly as it was before this map existed. Only a
+// keyId that was NEVER created by any of those three circuits defaults to
+// inactive -- which is harmless, since roleRegistry.member()/
+// approvedContractors.member() already reject a truly-unknown keyId before
+// isActive is ever consulted.
+//
+// Migration note: this map did not exist before this task, so no deployed
+// contract has any entries in it. That is not a problem in practice --
+// adding a ledger map changes the circuit shape, which (per the standing
+// "known trap" on schema changes) forces a fresh contract deploy anyway;
+// there is no existing on-chain state to carry forward. The demo world is
+// rebuilt from scratch against the new empty ledger via the usual
+// redeploy-then-reseed sequence, and the reseed script's calls to
+// bootstrapAdmin/onboardUser/addContractor populate this map for the three
+// demo parties as a side effect of those calls, same as it always has.
+// Task 30: exported -- same rationale as roleRegistry's own comment above.
+export ledger identityStatus: Map<Bytes<32>, Boolean>;
+
+// Task 12: HR role, two-step maker-checker onboarding. `proposeOnboard`
+// (HR-gated) writes here ONLY -- it never touches roleRegistry/
+// approvedContractors, by construction (no code path reachable from an
+// HR-gated circuit writes either of those maps). `approvePendingOnboard`
+// (ADMIN-gated) is the only circuit that reads this map, and the only one
+// that can turn a pending entry into a real roleRegistry/approvedContractors
+// grant. This is the actual "no single identity short of ADMIN can mint a
+// new privileged identity alone" split: HR can get a proposal onto the
+// chain, but has no path to make it effective.
+ledger pendingOnboarding: Map<Bytes<32>, Role>;
+
+// Task 21: project membership/access-level schema -- the concrete
+// contract-shaped follow-through of Task 19's "verified export-ledger
+// mechanism" finding (03-api-changelog.md, 2026-11-25 entry: `export
+// ledger` on a Map gives a parameterized `.member()`/`.lookup()`
+// accessor that runs as pure local computation off a client-fetched
+// state -- no CircuitContext, no proof, no DUST, no transaction).
+// `export`ing these fields is the actual point: it makes
+// `ledger(state).members.lookup(identityHash)` a free, always-live read
+// of that identity's project access level, done in TypeScript against
+// whatever state the caller already fetched -- never a paid circuit
+// call. This is the first `export` keyword used anywhere in this file;
+// Task 16's investigation (BACKLOG.md) already confirmed exporting an
+// opaque-identity-keyed enum-valued Map (exactly this shape, same as
+// roleRegistry) is privacy-SAFE -- it reveals "this opaque keyId hash
+// has this access-level ordinal," never task content. The pre-existing
+// 9 fields above are deliberately NOT exported here -- that's a
+// separate decision (Task 16 found a real leak for `taskRecords`,
+// unresolved) this task does not silently fold in.
+//
+// Amendment, Task 29b: "privacy-SAFE... never task content" above was
+// Task 16/21's correct read of the ledger at the time, superseded (not
+// erased) by PRIVACY-ARCHITECTURE.md Section 1 redefining "content" to
+// include the AccessLevel value itself, not just report/measurement
+// data. `members` below is accordingly replaced by `memberCommitments`
+// (own comment below has the detail) -- this paragraph stands as the
+// historical reason `export` was adopted in the first place, which is
+// still accurate and still the reason `taskCommitments`/
+// `memberCommitments`/`membershipLog`/`membershipLogSeq` stay exported.
+//
+// Single project per deployed contract: `projectInfoCommitment` is a
+// singleton field, not a project-ID-keyed map of many projects. This
+// coexists with, and does not replace, the existing flat `segmentId` tag
+// on task records (see NOTES.md "Task 21" for the full reasoning) --
+// segmentId is untouched by this task.
+//
+// Task 29b: replaces the plain `projectName`/`projectDescription`/
+// `projectScope` fields (deleted). One commitment over
+// `ProjectInfoCommitValue { nameHash, descriptionHash, scopeHash }` --
+// the real name/description/scope strings live exclusively in
+// api-server/content-store.js's `project:info` record now.
+export ledger projectInfoCommitment: Bytes<32>;
+
+// Task 29b: replaces `members: Map<Bytes<32>, AccessLevel>` (plain
+// content, deleted). `persistentHash(pubKeyX, pubKeyY)` -> `persistentCommit
+// (MemberAccessCommitValue, rand)`, same opaque-identity-key convention
+// every other map in this file already uses (roleRegistry/
+// approvedContractors/identityStatus). The free TypeScript read this
+// task's own Task 21 brief introduced (`ledger(state).members.lookup(
+// identityHash)`) now returns a commitment, not a usable AccessLevel --
+// recovering the real level for an identity this process didn't itself
+// write requires the content store (api-server/content-store.js), per
+// PRIVACY-ARCHITECTURE.md Section 8's "content access is a normal
+// authenticated API grant, not a chain read" model. Kept the field named
+// `memberCommitments` (not `members`) specifically so a future reader
+// can't mistake it for still holding a usable level.
+export ledger memberCommitments: Map<Bytes<32>, Bytes<32>>;
+
+// Append-only historical log: a source of truth for "who had what
+// project access, when" -- explicitly SEPARATE from `members` above, per
+// this task's own carried-forward design decision, because (a) it must
+// never be scanned in-circuit to decide current access (unverified cost
+// for a growing on-chain collection scanned by a circuit -- see
+// docs/midnight-context/05-open-questions.md's new entry on this; `members`
+// above, not this log, is the only thing any access-decision logic ever
+// reads) and (b) it has different caching characteristics than `members`
+// -- append-only, never invalidated, only incrementally synced (read
+// everything with seq > last-seen-seq), unlike `members`, which needs
+// Task 9/19's evict-on-write behavior. `membershipLogSeq` (a `Counter`)
+// drives the Map's key so a client can sync incrementally by sequence
+// number without re-scanning from the start -- the literal "incremental
+// sync, not scan" property this design decision asked for. Both fields
+// are exported for the same reason `disclosureLog`/`disclosedFieldLog`
+// were judged SAFE by Task 16: this is authorization/audit metadata
+// (opaque identity hashes + an access-level ordinal), never task content.
+export ledger membershipLog: Map<Uint<64>, MembershipLogEntry>;
+export ledger membershipLogSeq: Counter;
+
+// ============================================
+// 3. HELPER CIRCUITS
+// ============================================
+
+// Helper: Check if key has role.
+// Map.lookup() throws ("expected a cell, received null") on an absent
+// key instead of returning a default, so an existence check via
+// .member() must come first (same bug pattern fixed in submitTask).
+circuit hasRole(key: Bytes<32>, required: Role): Boolean {
+    const known = roleRegistry.member(disclose(key));
+    if (disclose(known) != true) {
+        return false;
+    }
+    // Task 11: an identity that was deactivated via setIdentityStatus
+    // fails hasRole the exact same way an unrecognized one does (clean
+    // `false`, which every caller of hasRole already turns into the same
+    // 403 its "unknown key" path produces) -- not a separate code path.
+    const active = isActive(key);
+    if (disclose(active) != true) {
+        return false;
+    }
+    const role = roleRegistry.lookup(disclose(key));
+    return role == required;
+}
+
+// Task 11: generic active/inactive check for ANY keyId, independent of
+// role. Absent key -> inactive (see identityStatus's ledger comment for
+// why that default is safe in practice).
+circuit isActive(key: Bytes<32>): Boolean {
+    const known = identityStatus.member(disclose(key));
+    if (disclose(known) != true) {
+        return false;
+    }
+    return identityStatus.lookup(disclose(key));
+}
+
+// Canonical identity fingerprint for a public key. This -- not any
+// caller-supplied label -- is what every ledger map keys on now.
+circuit deriveKeyId(pubKeyX: Field, pubKeyY: Field): Bytes<32> {
+    const pk = PubKeyBytes { x: pubKeyX, y: pubKeyY };
+    return persistentHash<PubKeyBytes>(disclose(pk));
+}
+
+// Fiat-Shamir challenge for the Schnorr-over-Jubjub signature below. Exposed
+// (indirectly, via the exported pure wrappers at the bottom of this file) so
+// that the exact same hash can be computed off-circuit when signing, with no
+// risk of the two sides drifting apart.
+circuit computeChallenge(
+    sigRx: Field,
+    sigRy: Field,
+    pubKeyX: Field,
+    pubKeyY: Field,
+    nonce: Uint<64>,
+    payloadDigest: Field
+): Field {
+    const msg = ChallengeMsg {
+        sigRx: sigRx, sigRy: sigRy, pubKeyX: pubKeyX, pubKeyY: pubKeyY,
+        nonce: nonce, payloadDigest: payloadDigest
+    };
+    return transientHash<ChallengeMsg>(disclose(msg));
+}
+
+// ============================================
+// Task 17 fix: Jubjub point validation
+// ============================================
+// `verifySchnorrEq` originally accepted ANY (pubKeyX, pubKeyY) pair as a
+// "public key" with zero validation -- including the Jubjub identity
+// element (0,1), for which `ecMul(identity, c)` is the identity for ANY
+// scalar `c`. That collapses the verification equation below to
+// `ecMulGenerator(sigS) == r`, fully independent of the Fiat-Shamir
+// challenge, hence forgeable by anyone with zero private-key knowledge
+// (pick any scalar `s`, submit `R = s*G`, `sigS = s`). CONFIRMED Critical
+// and exploitable via two independent real-execution PoCs (Task 14) and
+// via `bootstrapAdmin`'s pre-existing permissionless race. See
+// NOTES.md "Task 14" / "Task 17" for the full writeup and the exact
+// before/after forgery-PoC results.
+//
+// `constructJubjubPoint` performs NO on-curve validation at all (confirmed
+// via direct `@midnight-ntwrk/compact-runtime` execution -- it accepts
+// e.g. (123, 456), an arbitrary non-curve pair, identically to a real
+// point), so rejecting the identity alone is only a partial fix: a
+// determined attacker could in principle search for other low-order
+// torsion points on the curve and mount the same style of attack with
+// more work. `isValidJubjubPoint` below closes both gaps: a real on-curve
+// check (the Edwards equation, hand-rolled in Field arithmetic -- the
+// stdlib has no isOnCurve/subgroup-check primitive, confirmed against its
+// export inventory) AND a correct-subgroup check (rejects every point
+// whose order divides the curve's cofactor, which includes the identity
+// and every other small-order torsion point, not just (0,1) specifically).
+//
+// Curve parameters and the cofactor were NOT taken from training memory --
+// per this project's own "never guess Midnight APIs" rule, they were (1)
+// fitted empirically from real points produced by THIS toolchain's own
+// `ecMulGenerator`/`ecMul`/`ecAdd`, cross-validated against several
+// independently-generated points plus a known-off-curve point ((123,456),
+// the exact pair Task 14 found `constructJubjubPoint` wrongly accepts),
+// AND (2) independently confirmed byte-for-byte against the
+// `midnight-curves` crate's own published `EDWARDS_D` constant and its
+// documented cofactor-8 `CofactorGroup` impl (`midnightntwrk/midnight-
+// ledger`, `transient-crypto/src/curve.rs` -- which also confirms the
+// vulnerability's root cause structurally: Compact's `JubjubPoint` stdlib
+// type is backed by the UNCHECKED `JubjubExtended` type, not the
+// subgroup-validated `JubjubSubgroup` type). `p` is the BLS12-381 scalar
+// field modulus, confirmed via the runtime's own `maxField()+1` and
+// empirical wraparound. Full derivation, cross-validation transcript, and
+// source citations: NOTES.md "Task 17".
+//
+// KNOWN CAVEAT (confirmed via direct runtime execution against two real
+// constructed torsion points -- see NOTES.md "Task 17"): calling `ecMul`
+// on a genuine non-identity torsion point traps the underlying WASM (a
+// hard runtime abort) rather than cleanly evaluating to a Boolean. This
+// still fully blocks the forgery (no valid proof is producible for such
+// an input) -- every caller of `isValidJubjubPoint` below is an
+// already-signed-circuit, so this maps to the SAME 403 path the contract
+// already uses for any other mid-circuit cryptographic trap
+// (api-server/server.js's `mapCircuitError`, the pre-existing
+// `ContractRuntimeError` fallback for signed circuits) -- a harder
+// failure mode than a clean `false`, not a weaker one.
+circuit jubjubD(): Field {
+    return 19257038036680949359750312669786877991949435402254120286184196891950884077233 as Field;
+}
+
+// On-curve check: does (x,y) satisfy the twisted Edwards equation
+// `a*x^2 + y^2 = 1 + d*x^2*y^2` (mod p), with a = -1? Does NOT by itself
+// rule out the identity or other low-order torsion points -- both of
+// those also satisfy this equation (they ARE on the curve, just in the
+// wrong/trivial subgroup). See isCorrectSubgroupJubjub for that half.
+circuit isOnCurveJubjub(x: Field, y: Field): Boolean {
+    const x2 = x * x;
+    const y2 = y * y;
+    const lhs = y2 - x2;                        // a*x^2 + y^2, a = -1
+    const rhs = 1 + (jubjubD() * (x2 * y2));
+    return disclose(lhs) == disclose(rhs);
+}
+
+// Cofactor-8 subgroup check. The curve's full group is isomorphic to
+// (order-8 torsion) x (prime-order-r subgroup) since gcd(8, r) = 1 (r
+// prime) -- any point P = T + Q in that decomposition has 8*P = 8*Q (8*T
+// = 0 since T's order divides 8), and 8*Q = 0 iff Q = 0 (8 is invertible
+// mod r). So "ecMul(P, 8) == identity" exactly characterizes "P's order
+// divides 8", i.e. P is pure low-order torsion -- including, but not
+// limited to, the identity itself.
+circuit isCorrectSubgroupJubjub(x: Field, y: Field): Boolean {
+    const pt = constructJubjubPoint(disclose(x), disclose(y));
+    const eightP = ecMul(pt, 8);
+    const identity = constructJubjubPoint(0, 1);
+    return disclose(eightP) != disclose(identity);
+}
+
+// The complete validity check every caller-supplied Jubjub coordinate
+// pair in this contract now goes through: on-curve AND in the correct
+// (full, prime-order) subgroup. This subsumes identity rejection on its
+// own (identity's order is 1, which divides 8, so it fails the subgroup
+// check too) -- verifySchnorrEq ALSO keeps an explicit, separate, cheaper
+// identity-element assert ahead of this as its own first line of defense
+// (step 1 of this fix), but every other caller-supplied Jubjub coordinate
+// pair in this contract (newUserPubKeyX/Y, vendorPubKeyX/Y) relies on
+// this general check alone (step 3 of this fix).
+circuit isValidJubjubPoint(x: Field, y: Field): Boolean {
+    return isOnCurveJubjub(x, y) && isCorrectSubgroupJubjub(x, y);
+}
+
+// Schnorr-over-Jubjub verification equation:
+//   g^s == R * PK^c   (multiplicative notation; ecAdd/ecMul/ecMulGenerator
+//   are additive-group operations on the proof system's embedded curve).
+// This is the *only* cryptography in this contract: Compact 0.31.0's
+// standard library has no built-in signature-verification circuit (checked:
+// jubjubSchnorrVerify/secp256k1EcdsaVerify ship in later toolchains only),
+// so this hand-rolls the standard Schnorr check from the raw EC primitives
+// the stdlib does expose (ecAdd, ecMul, ecMulGenerator, constructJubjubPoint).
+// See NOTES.md for how this was derived and verified against the real
+// compiled circuit before being wired in here.
+circuit verifySchnorrEq(
+    pubKeyX: Field,
+    pubKeyY: Field,
+    sigRx: Field,
+    sigRy: Field,
+    sigS: Field,
+    c: Field
+): Boolean {
+    // Task 17 fix, step 1: explicit, cheap, early rejection of the
+    // identity element as a "public key" -- the specific, cleanly
+    // exploitable case Task 14 found (ecMul(identity, c) is the identity
+    // for ANY c, making the verification equation independent of the
+    // challenge). See NOTES.md "Task 14" / "Task 17".
+    assert(pubKeyX != 0 || pubKeyY != 1, "Invalid public key: identity element");
+    // Task 17 fix, step 2: the complete fix -- real on-curve + correct-
+    // subgroup validation for BOTH the claimed public key and the
+    // signature's R component (constructJubjubPoint performs neither
+    // check on its own; see isValidJubjubPoint's comment above).
+    assert(isValidJubjubPoint(pubKeyX, pubKeyY), "Invalid public key: not a valid Jubjub point");
+    assert(isValidJubjubPoint(sigRx, sigRy), "Invalid public key: signature R is not a valid Jubjub point");
+
+    const pk = constructJubjubPoint(disclose(pubKeyX), disclose(pubKeyY));
+    const r = constructJubjubPoint(disclose(sigRx), disclose(sigRy));
+    const lhs = ecMulGenerator(disclose(sigS));
+    const rhs = ecAdd(r, ecMul(pk, disclose(c)));
+    return disclose(lhs) == disclose(rhs);
+}
+
+// The core gate every identity-bearing circuit below calls first: verify the
+// Schnorr signature over (sigR, pubKey, nonce, payloadDigest), enforce the
+// per-signer replay-nonce is strictly increasing, and return the verified
+// signer's keyId. Every subsequent role/whitelist check in this contract
+// uses *this* keyId -- never a value the caller can choose unchecked.
+circuit verifySignedCaller(
+    pubKeyX: Field,
+    pubKeyY: Field,
+    sigRx: Field,
+    sigRy: Field,
+    sigS: Field,
+    nonce: Uint<64>,
+    payloadDigest: Field
+): Bytes<32> {
+    const c = computeChallenge(sigRx, sigRy, pubKeyX, pubKeyY, nonce, payloadDigest);
+    assert(verifySchnorrEq(pubKeyX, pubKeyY, sigRx, sigRy, sigS, c), "Invalid signature");
+
+    const keyId = deriveKeyId(pubKeyX, pubKeyY);
+
+    const hasPriorNonce = nonces.member(disclose(keyId));
+    if (disclose(hasPriorNonce)) {
+        const lastNonce = nonces.lookup(disclose(keyId));
+        assert(disclose(nonce) > disclose(lastNonce), "Replay: nonce must increase");
+    }
+    nonces.insert(disclose(keyId), disclose(nonce));
+
+    return keyId;
+}
+
+// Per-circuit payload digests, each binding every semantically-relevant
+// argument of that circuit into the signature. Keeping these as separate
+// small circuits (instead of one hashed over everything) makes it obvious,
+// per circuit, exactly what a signature does and does not commit to.
+circuit onboardDigest(newUserPubKeyX: Field, newUserPubKeyY: Field, newRole: Role): Field {
+    return transientHash<[Field, Field, Role]>(disclose([newUserPubKeyX, newUserPubKeyY, newRole]));
+}
+
+circuit addContractorDigest(vendorPubKeyX: Field, vendorPubKeyY: Field): Field {
+    return transientHash<[Field, Field]>(disclose([vendorPubKeyX, vendorPubKeyY]));
+}
+
+// Task 12: onboardUser's payload (newUserPubKeyX, newUserPubKeyY, newRole)
+// and proposeOnboard's (newUserPubKeyX, newUserPubKeyY, requestedRole)
+// happen to share the exact same three field types/order. A first version
+// of this circuit wrapped the three fields in a named struct
+// (ProposeOnboardPayload) instead of reusing onboardDigest's bare
+// `[Field, Field, Role]` tuple, on the (WRONG) assumption that a named
+// struct's transientHash is domain-separated from a same-shaped tuple's --
+// tests/golden-vectors.mjs's explicit collision check caught this empirically:
+// compactc 0.31.0's transientHash<T> hashes a struct purely by its field
+// VALUES, in order, with no struct-name/type-tag folded in anywhere -- a
+// struct and a bare tuple of the same field types produce the IDENTICAL
+// hash for the same values (confirmed with a throwaway scratch circuit
+// compiled outside this file, see NOTES.md "Task 12" for the transcript).
+// So without a real fix, a signed onboardUser(x, y, role) payload digest
+// would be byte-identical to a signed proposeOnboard(x, y, role) payload
+// digest for the same values -- meaning a signature produced for one
+// circuit would ALSO verify as a signature for the other. (This still
+// couldn't escalate privilege on its own -- the two circuits gate on
+// different roles, ADMIN vs HR, and this contract's roleRegistry holds at
+// most one Role per keyId -- but it's exactly the kind of cross-circuit
+// signature ambiguity this contract's digest design otherwise avoids, and
+// relying on "it happens to be harmless" instead of "it can't happen" is
+// worse than just fixing it.)
+//
+// The actual fix: fold a circuit-specific constant Field INTO the hashed
+// payload (a literal, inlined where it's used -- same style bootstrapAdmin
+// above already uses for its own fixed `0` payloadDigest). The value
+// itself is arbitrary; it only has to be distinct from any other digest
+// struct's own tag, if that digest ever needs one too (none of this
+// contract's other digests currently share a type signature with each
+// other, so none of them need one yet).
+struct ProposeOnboardPayload {
+    tag: Field,
+    newUserPubKeyX: Field,
+    newUserPubKeyY: Field,
+    requestedRole: Role
+}
+
+circuit proposeOnboardDigest(newUserPubKeyX: Field, newUserPubKeyY: Field, requestedRole: Role): Field {
+    const payload = ProposeOnboardPayload {
+        tag: 1012, newUserPubKeyX: newUserPubKeyX, newUserPubKeyY: newUserPubKeyY, requestedRole: requestedRole
+    };
+    return transientHash<ProposeOnboardPayload>(disclose(payload));
+}
+
+struct ApprovePendingOnboardPayload {
+    targetKeyId: Bytes<32>
+}
+
+circuit approvePendingOnboardDigest(targetKeyId: Bytes<32>): Field {
+    const payload = ApprovePendingOnboardPayload { targetKeyId: targetKeyId };
+    return transientHash<ApprovePendingOnboardPayload>(disclose(payload));
+}
+
+// Task 29b: `measurements: Opaque<"string">` -> `measurementsHash:
+// Bytes<32>` (see TaskCommitValue's comment for why -- same forced
+// constraint applies here, since this struct also has to survive
+// `disclose()`+`transientHash`; it happens transientHash itself tolerates
+// Opaque (confirmed: this struct compiled with a raw Opaque field before
+// this task), but there is no reason to keep the raw string flowing
+// through the signing path once submitTask itself no longer accepts it
+// as a circuit argument at all -- see submitTask below.
+//
+// `rand: Bytes<32>` is new: the salt fed to `persistentCommit(value,
+// rand)` in submitTask must be bound into the SAME signature as every
+// other semantically-relevant argument, for the same reason this file
+// already binds `field` (discloseDigest) and `active`
+// (setIdentityStatusDigest) -- without this, an untrusted party
+// relaying an already-signed call (the whole reason a signature exists
+// instead of trusting whoever submits the transaction) could swap in a
+// DIFFERENT salt than the one the submitter's own content-store write
+// used, silently producing an on-chain commitment that does not match
+// `commit(store.value, store.salt)` even though every other field is
+// exactly what was authorized. That would look like a reconciliation
+// failure (Section 7) for a write that was actually fine -- binding
+// `rand` here closes it off at the source, consistent with Section 1's
+// "exactly this fingerprint" claim actually meaning exactly THIS one,
+// salt included.
+struct SubmitTaskPayload {
+    taskId: Bytes<32>,
+    segmentId: Bytes<32>,
+    timestamp: Uint<64>,
+    status: Status,
+    reportHash: Bytes<32>,
+    measurementsHash: Bytes<32>,
+    rand: Bytes<32>
+}
+
+circuit submitTaskDigest(
+    taskId: Bytes<32>,
+    segmentId: Bytes<32>,
+    timestamp: Uint<64>,
+    status: Status,
+    reportHash: Bytes<32>,
+    measurementsHash: Bytes<32>,
+    rand: Bytes<32>
+): Field {
+    const payload = SubmitTaskPayload {
+        taskId: taskId, segmentId: segmentId, timestamp: timestamp,
+        status: status, reportHash: reportHash, measurementsHash: measurementsHash,
+        rand: rand
+    };
+    return transientHash<SubmitTaskPayload>(disclose(payload));
+}
+
+// Binds `field` into the signature (not just taskId) so a signed "disclose
+// REPORT_HASH only" request can't be presented back to the circuit as a
+// request for ALL -- any change to the requested granularity changes this
+// digest, which changes the Schnorr challenge, which breaks the signature.
+struct DisclosurePayload {
+    taskId: Bytes<32>,
+    field: DisclosureField
+}
+
+circuit discloseDigest(taskId: Bytes<32>, field: DisclosureField): Field {
+    const payload = DisclosurePayload { taskId: taskId, field: field };
+    return transientHash<DisclosurePayload>(disclose(payload));
+}
+
+// Binds both `targetKeyId` and `active` into the signature, so a signed
+// "deactivate keyId X" request can't be replayed to reactivate X (or to
+// act on a different keyId entirely) -- same per-circuit digest discipline
+// as every other signed circuit above.
+struct SetIdentityStatusPayload {
+    targetKeyId: Bytes<32>,
+    active: Boolean
+}
+
+circuit setIdentityStatusDigest(targetKeyId: Bytes<32>, active: Boolean): Field {
+    const payload = SetIdentityStatusPayload { targetKeyId: targetKeyId, active: active };
+    return transientHash<SetIdentityStatusPayload>(disclose(payload));
+}
+
+// Task 21: project membership/access-level schema. Each new payload
+// struct below folds in its own circuit-specific `tag: Field` constant
+// from the start -- the same fix Task 12 had to retrofit onto
+// proposeOnboardDigest after empirically finding (via a real scratch
+// compile) that compactc 0.31.0's `transientHash<T>` hashes a struct
+// purely by its field VALUES, with no struct-name/type-tag folded in.
+// Both new structs below are genuinely new type signatures that don't
+// match any existing payload struct's field list today, so a collision
+// isn't known to exist right now either way -- but proving that for
+// certain would mean re-running Task 12's same scratch-compile check
+// against every one of this file's other payload structs, every time a
+// new one is added, forever. Paying the one-line tag cost up front is
+// cheaper than re-deriving that proof, and it's already this file's own
+// established pattern (ProposeOnboardPayload), not a new convention.
+// Task 29b: `+ rand: Bytes<32>`, same relay-tampering rationale as
+// SubmitTaskPayload above -- `rand` is what `setMemberAccess` feeds to
+// `persistentCommit(MemberAccessCommitValue, rand)`, so it has to be
+// bound into this signature too.
+struct SetMemberAccessPayload {
+    tag: Field,
+    targetKeyId: Bytes<32>,
+    level: AccessLevel,
+    rand: Bytes<32>
+}
+
+circuit setMemberAccessDigest(targetKeyId: Bytes<32>, level: AccessLevel, rand: Bytes<32>): Field {
+    const payload = SetMemberAccessPayload { tag: 2101, targetKeyId: targetKeyId, level: level, rand: rand };
+    return transientHash<SetMemberAccessPayload>(disclose(payload));
+}
+
+// Task 29b: `name/description/scope: Opaque<"string">` -> `nameHash/
+// descriptionHash/scopeHash: Bytes<32>` (ProjectInfoCommitValue's comment
+// has the forced-by-the-compiler reasoning) `+ rand: Bytes<32>` (same
+// relay-tampering rationale as SubmitTaskPayload above).
+struct SetProjectInfoPayload {
+    tag: Field,
+    nameHash: Bytes<32>,
+    descriptionHash: Bytes<32>,
+    scopeHash: Bytes<32>,
+    rand: Bytes<32>
+}
+
+circuit setProjectInfoDigest(nameHash: Bytes<32>, descriptionHash: Bytes<32>, scopeHash: Bytes<32>, rand: Bytes<32>): Field {
+    const payload = SetProjectInfoPayload {
+        tag: 2102, nameHash: nameHash, descriptionHash: descriptionHash, scopeHash: scopeHash, rand: rand
+    };
+    return transientHash<SetProjectInfoPayload>(disclose(payload));
+}
+
+// Task 21: pure (ledger-free) access-level comparison, per this task's
+// own brief ("an optional `pure circuit` for any extra pure comparison
+// logic" alongside the free TypeScript `members.lookup()` read).
+// Compact 0.31.0 has no separate `pure` keyword in this codebase's
+// existing convention -- purity here is INFERRED by the compiler from
+// never touching the ledger (same mechanism every other `*Pure` wrapper
+// below already relies on; confirmed again by this task's own compile,
+// not re-derived from scratch -- see docs/midnight-context/03-api-changelog.md's
+// 2026-11-25 entry on `identify-pure-circuits.ss`). Ranks by explicit
+// if/else on enum equality (the same pattern `hasRole`'s `role == required`
+// and `discloseTaskDetails`'s `field == DisclosureField.REPORT_HASH`
+// already use elsewhere in this file) rather than relying on an
+// unverified ordering operator over enum values.
+circuit accessLevelRank(level: AccessLevel): Uint<8> {
+    if (level == AccessLevel.NONE) {
+        return 0;
+    }
+    if (level == AccessLevel.VIEWER) {
+        return 1;
+    }
+    return 2;
+}
+
+// ============================================
+// 4. EXPORTED CIRCUITS
+// ============================================
+
+// One-time bootstrap: the roleRegistry starts empty, so no caller can ever
+// satisfy hasRole(_, ADMIN) to pass onboardUser's own assert. This circuit
+// grants ADMIN to whoever can produce a valid signature for the given
+// pubKey first, then permanently locks itself via adminBootstrapped so it
+// can't be re-run to add a second, competing "first" admin. After this, all
+// further role grants must go through onboardUser.
+export circuit bootstrapAdmin(
+    pubKeyX: Field,
+    pubKeyY: Field,
+    sigRx: Field,
+    sigRy: Field,
+    sigS: Field,
+    nonce: Uint<64>
+): [] {
+    const keyId = verifySignedCaller(pubKeyX, pubKeyY, sigRx, sigRy, sigS, nonce, 0);
+    assert(!disclose(adminBootstrapped), "Admin already bootstrapped");
+    roleRegistry.insert(disclose(keyId), Role.ADMIN);
+    // Task 11: every identity this contract ever creates starts active --
+    // see identityStatus's ledger comment.
+    identityStatus.insert(disclose(keyId), disclose(true));
+    adminBootstrapped = disclose(true);
+    return;
+}
+
+export circuit onboardUser(
+    pubKeyX: Field,
+    pubKeyY: Field,
+    sigRx: Field,
+    sigRy: Field,
+    sigS: Field,
+    nonce: Uint<64>,
+    newUserPubKeyX: Field,
+    newUserPubKeyY: Field,
+    newRole: Role
+): [] {
+    const payloadDigest = onboardDigest(newUserPubKeyX, newUserPubKeyY, newRole);
+    const callerKey = verifySignedCaller(pubKeyX, pubKeyY, sigRx, sigRy, sigS, nonce, payloadDigest);
+    assert(hasRole(callerKey, Role.ADMIN), "Only Admins can onboard");
+    // Task 17 fix (step 3): the new identity's own public key needs the
+    // same on-curve + correct-subgroup validation verifySchnorrEq now
+    // applies to the CALLER's key -- nothing upstream of this circuit
+    // validates (newUserPubKeyX, newUserPubKeyY) at all (confirmed:
+    // api-server/server.js's parseFieldDecimal only checks "is this a
+    // decimal integer string").
+    assert(isValidJubjubPoint(newUserPubKeyX, newUserPubKeyY), "Invalid public key: new user key is not a valid Jubjub point");
+
+    const newUserKey = deriveKeyId(newUserPubKeyX, newUserPubKeyY);
+    roleRegistry.insert(disclose(newUserKey), disclose(newRole));
+    // Task 11: newly-onboarded identities start active (pre-Task-11
+    // behavior preserved) -- see identityStatus's ledger comment.
+    identityStatus.insert(disclose(newUserKey), disclose(true));
+    return;
+}
+
+// Add a contractor to the whitelist. Now ADMIN-gated and signature-verified
+// (previously: callable by anyone, with no caller identity at all).
+export circuit addContractor(
+    pubKeyX: Field,
+    pubKeyY: Field,
+    sigRx: Field,
+    sigRy: Field,
+    sigS: Field,
+    nonce: Uint<64>,
+    vendorPubKeyX: Field,
+    vendorPubKeyY: Field
+): [] {
+    const payloadDigest = addContractorDigest(vendorPubKeyX, vendorPubKeyY);
+    const callerKey = verifySignedCaller(pubKeyX, pubKeyY, sigRx, sigRy, sigS, nonce, payloadDigest);
+    assert(hasRole(callerKey, Role.ADMIN), "Only Admins can add contractors");
+    // Task 17 fix (step 3): same validation as onboardUser's newUserPubKeyX/Y
+    // -- this vendor's own public key is never otherwise checked.
+    assert(isValidJubjubPoint(vendorPubKeyX, vendorPubKeyY), "Invalid public key: vendor key is not a valid Jubjub point");
+
+    const vendorKey = deriveKeyId(vendorPubKeyX, vendorPubKeyY);
+    approvedContractors.insert(disclose(vendorKey), true);
+    // Task 11: newly-added contractors start active (pre-Task-11 behavior
+    // preserved) -- see identityStatus's ledger comment.
+    identityStatus.insert(disclose(vendorKey), disclose(true));
+    return;
+}
+
+// Task 11: ADMIN-gated, works on ANY keyId -- a contractor, an auditor, or
+// another admin. This is the one circuit that can reverse a previously
+// one-way-forever grant (roleRegistry/approvedContractors membership):
+// setting a keyId's status to `false` doesn't remove it from whichever
+// role/whitelist map it's in, it just makes every hasRole()/isActive()
+// check for that keyId fail from this point on, until (if ever) an admin
+// flips it back to `true`. targetKeyId doesn't need to already exist in
+// any other map -- an admin can preemptively set status for a keyId that
+// hasn't been onboarded yet.
+export circuit setIdentityStatus(
+    pubKeyX: Field,
+    pubKeyY: Field,
+    sigRx: Field,
+    sigRy: Field,
+    sigS: Field,
+    nonce: Uint<64>,
+    targetKeyId: Bytes<32>,
+    active: Boolean
+): [] {
+    const payloadDigest = setIdentityStatusDigest(targetKeyId, active);
+    const callerKey = verifySignedCaller(pubKeyX, pubKeyY, sigRx, sigRy, sigS, nonce, payloadDigest);
+    assert(hasRole(callerKey, Role.ADMIN), "Only Admins can set identity status");
+
+    identityStatus.insert(disclose(targetKeyId), disclose(active));
+    return;
+}
+
+// Task 12: HR-gated maker half of the maker-checker split. Writes ONLY
+// `pendingOnboarding` -- never roleRegistry, never approvedContractors,
+// never identityStatus. That's not an omission to fix later; it's the
+// whole point of the role split (see pendingOnboarding's ledger comment).
+// Re-proposing the same keyId just overwrites its pending entry with the
+// new requestedRole (last-proposed-wins) -- same harmless-overwrite
+// idempotency as onboardUser/addContractor re-inserting an existing key.
+export circuit proposeOnboard(
+    pubKeyX: Field,
+    pubKeyY: Field,
+    sigRx: Field,
+    sigRy: Field,
+    sigS: Field,
+    nonce: Uint<64>,
+    newUserPubKeyX: Field,
+    newUserPubKeyY: Field,
+    requestedRole: Role
+): [] {
+    const payloadDigest = proposeOnboardDigest(newUserPubKeyX, newUserPubKeyY, requestedRole);
+    const callerKey = verifySignedCaller(pubKeyX, pubKeyY, sigRx, sigRy, sigS, nonce, payloadDigest);
+    assert(hasRole(callerKey, Role.HR), "Only HR can propose onboarding");
+    // Task 17 fix (step 3): same validation as onboardUser's newUserPubKeyX/Y
+    // -- HR's proposed identity's public key is never otherwise checked,
+    // and approvePendingOnboard only ever sees the already-derived keyId
+    // (opaque Bytes<32>), never the raw coordinates, so this is the ONLY
+    // point in the maker-checker flow where the raw pair is still available
+    // to validate.
+    assert(isValidJubjubPoint(newUserPubKeyX, newUserPubKeyY), "Invalid public key: new user key is not a valid Jubjub point");
+
+    const newUserKey = deriveKeyId(newUserPubKeyX, newUserPubKeyY);
+    pendingOnboarding.insert(disclose(newUserKey), disclose(requestedRole));
+    return;
+}
+
+// Task 12: ADMIN-gated checker half. The ONLY circuit that reads
+// `pendingOnboarding`, and the only one that can turn a proposal into a
+// real grant. Rejecting a request needs no separate circuit/on-chain
+// record for v0 -- an admin simply never calls this for that keyId, and
+// the pending entry just sits there (harmless: isActive/hasRole never
+// consult pendingOnboarding, only roleRegistry/approvedContractors/
+// identityStatus, so an un-approved pending entry grants nothing on its
+// own). Flagging that choice explicitly rather than silently deciding it,
+// per this task's own brief.
+//
+// Role-specific write target: CONTRACTOR goes into `approvedContractors`
+// (mirrors addContractor -- submitTask's whitelist check reads THAT map,
+// never roleRegistry, for a contractor), every other role (AUDITOR/ADMIN/
+// HR) goes into `roleRegistry` (mirrors onboardUser). This is the same
+// split the contract already had between addContractor and onboardUser;
+// approvePendingOnboard just has to pick the right one at approval time
+// instead of the caller picking the right endpoint up front.
+export circuit approvePendingOnboard(
+    pubKeyX: Field,
+    pubKeyY: Field,
+    sigRx: Field,
+    sigRy: Field,
+    sigS: Field,
+    nonce: Uint<64>,
+    targetKeyId: Bytes<32>
+): [] {
+    const payloadDigest = approvePendingOnboardDigest(targetKeyId);
+    const callerKey = verifySignedCaller(pubKeyX, pubKeyY, sigRx, sigRy, sigS, nonce, payloadDigest);
+    assert(hasRole(callerKey, Role.ADMIN), "Only Admins can approve pending onboarding");
+
+    const isPending = pendingOnboarding.member(disclose(targetKeyId));
+    assert(disclose(isPending), "No pending onboarding request for this keyId");
+    const role = pendingOnboarding.lookup(disclose(targetKeyId));
+
+    if (disclose(role) == Role.CONTRACTOR) {
+        approvedContractors.insert(disclose(targetKeyId), true);
+    } else {
+        roleRegistry.insert(disclose(targetKeyId), disclose(role));
+    }
+    // Task 11: approval is what flips a newly-minted identity active --
+    // see pendingOnboarding's ledger comment ("admin approval is what flips
+    // it to active").
+    identityStatus.insert(disclose(targetKeyId), disclose(true));
+    pendingOnboarding.remove(disclose(targetKeyId));
+    return;
+}
+
+// Task 21: ADMIN-gated grant/revoke/change of a single identity's project
+// access level. Organizational-level eligibility (can this identity ever
+// be granted project access at all) is still enforced entirely by the
+// existing global `hasRole(callerKey, Role.ADMIN)` gate on the CALLER --
+// unchanged, not a project-level concern, per this task's carried-forward
+// design decision. This circuit does NOT check the TARGET's role (e.g.
+// reject granting access to an HR keyId) -- that enforcement lives where
+// it already lives, in the global Role gate on whatever task-content
+// circuit an HR identity might try to use `memberCommitments` to reach;
+// nothing in *this* contract today reads `memberCommitments` to gate task
+// content (see this file's own comment on `memberCommitments` above, and
+// NOTES.md "Task 21" for why wiring that consumption is explicitly left
+// for a follow-up task, not decided here). Writes BOTH `memberCommitments`
+// and appends to the append-only `membershipLog` in this SAME circuit
+// call -- one circuit producing two ledger writes in one transaction, by
+// ordinary Compact semantics, with no dependency on Task 20's still-open
+// `withContractScopedTransaction` multi-CALL bundling question (that
+// question is about bundling separate circuit calls into one
+// transaction; this is one call doing two writes, which was never in
+// question).
+//
+// Task 29b: the real `level` value is now ONLY ever used to build
+// `MemberAccessCommitValue` for `persistentCommit` -- never disclosed,
+// never written anywhere in the clear. `commitment` is computed exactly
+// ONCE and reused for both `memberCommitments` and `membershipLog`'s
+// `levelCommitment`, so the two can never independently drift (they are,
+// by construction, the identical Bytes<32>). `rand` is caller-supplied
+// (not generated in-circuit -- Compact circuits have no entropy source)
+// and MUST be the exact salt the caller's content-store write used for
+// this same version, or a later recompute-and-compare (Section 7) will
+// wrongly flag a mismatch. `rand` is bound into the signature via
+// setMemberAccessDigest above, closing off the relay-tampering risk its
+// own comment describes.
+export circuit setMemberAccess(
+    pubKeyX: Field,
+    pubKeyY: Field,
+    sigRx: Field,
+    sigRy: Field,
+    sigS: Field,
+    nonce: Uint<64>,
+    targetKeyId: Bytes<32>,
+    level: AccessLevel,
+    rand: Bytes<32>
+): [] {
+    const payloadDigest = setMemberAccessDigest(targetKeyId, level, rand);
+    const callerKey = verifySignedCaller(pubKeyX, pubKeyY, sigRx, sigRy, sigS, nonce, payloadDigest);
+    assert(hasRole(callerKey, Role.ADMIN), "Only Admins can set project member access");
+
+    const value = MemberAccessCommitValue { level: level };
+    const commitment = persistentCommit<MemberAccessCommitValue>(value, rand);
+    memberCommitments.insert(disclose(targetKeyId), commitment);
+
+    membershipLogSeq.increment(1);
+    const seq = membershipLogSeq.read();
+    const entry = MembershipLogEntry {
+        identityHash: targetKeyId,
+        levelCommitment: commitment,
+        actingAdmin: callerKey
+    };
+    membershipLog.insert(disclose(seq), disclose(entry));
+    return;
+}
+
+// Task 21: ADMIN-gated project metadata setter (name/description/scope).
+// Not sealed, not constructor-driven -- deliberately avoids any
+// dependency on Task 18's still-undecided bootstrapAdmin-sealing/
+// constructor question; this is a plain, repeatable admin update, same
+// shape as setIdentityStatus, not a one-time deploy-time value.
+//
+// Task 29b: takes pre-hashed `nameHash`/`descriptionHash`/`scopeHash`
+// instead of the raw strings -- `persistentCommit`/`persistentHash` both
+// reject any type containing `Opaque<"string">` (confirmed via a real
+// scratch compile, see ProjectInfoCommitValue's comment), so the raw
+// strings can never reach this circuit's cryptography at all; the
+// api-server hashes them off-chain (the same `contentHash` helper used
+// for submitTask's `measurementsHash`) before calling this circuit, and
+// the real strings go only to the content store.
+export circuit setProjectInfo(
+    pubKeyX: Field,
+    pubKeyY: Field,
+    sigRx: Field,
+    sigRy: Field,
+    sigS: Field,
+    nonce: Uint<64>,
+    nameHash: Bytes<32>,
+    descriptionHash: Bytes<32>,
+    scopeHash: Bytes<32>,
+    rand: Bytes<32>
+): [] {
+    const payloadDigest = setProjectInfoDigest(nameHash, descriptionHash, scopeHash, rand);
+    const callerKey = verifySignedCaller(pubKeyX, pubKeyY, sigRx, sigRy, sigS, nonce, payloadDigest);
+    assert(hasRole(callerKey, Role.ADMIN), "Only Admins can set project info");
+
+    const value = ProjectInfoCommitValue { nameHash: nameHash, descriptionHash: descriptionHash, scopeHash: scopeHash };
+    projectInfoCommitment = persistentCommit<ProjectInfoCommitValue>(value, rand);
+    return;
+}
+
+// Task 29b: takes `measurementsHash: Bytes<32>` instead of the raw
+// `measurements: Opaque<"string">` (TaskCommitValue's comment has the
+// forced-by-the-compiler reasoning) and a new caller-supplied `rand:
+// Bytes<32>` salt. The real content (every field below, public shape
+// included -- Section 1/10 are explicit that NONE of it, not even the
+// "already public" half, may touch the chain in any form) is built into
+// `TaskCommitValue` and fed to `persistentCommit` -- never disclosed,
+// never written to the ledger directly. Only the resulting commitment
+// hash is (`persistentCommit` clears witness taint on both its input and
+// output, so no `disclose()` is needed anywhere in this step -- confirmed
+// 2026-11-29, see PRIVACY-ARCHITECTURE.md Section 2/4, and independently
+// re-confirmed here by executing this exact struct shape through
+// `@midnight-ntwrk/compact-runtime` and inspecting the resulting
+// `publicTranscript`: only the map key and the 32-byte commitment appear,
+// none of `segmentId`/`timestamp`/`status`/`reportHash`/
+// `measurementsHash`/`rand`).
+export circuit submitTask(
+    pubKeyX: Field,
+    pubKeyY: Field,
+    sigRx: Field,
+    sigRy: Field,
+    sigS: Field,
+    nonce: Uint<64>,
+    taskId: Bytes<32>,
+    segmentId: Bytes<32>,
+    timestamp: Uint<64>,
+    status: Status,
+    reportHash: Bytes<32>,
+    measurementsHash: Bytes<32>,
+    rand: Bytes<32>
+): Boolean {
+    const payloadDigest = submitTaskDigest(taskId, segmentId, timestamp, status, reportHash, measurementsHash, rand);
+    const callerKey = verifySignedCaller(pubKeyX, pubKeyY, sigRx, sigRy, sigS, nonce, payloadDigest);
+
+    // 1. Check Contractor Whitelist
+    const isApproved = approvedContractors.member(disclose(callerKey));
+    if (disclose(isApproved) != true) {
+        return false;
+    }
+
+    // 1b. Task 11: whitelisted, but explicitly deactivated. Deliberately
+    // an assert (-> mapped to a 403 by the API server), NOT a clean
+    // `false` return like the never-approved case above: "never
+    // approved" and "approved, then switched off by an admin" are
+    // different failure modes a caller should be able to tell apart --
+    // the clean-`false` convention here exists so a legitimate,
+    // unexceptional outcome (duplicate taskId, unknown caller) doesn't
+    // look like a server error, not to make every rejection
+    // indistinguishable from every other one. See NOTES.md ("Task 11")
+    // for the full rationale and the regression test asserting this
+    // throws/maps to 403.
+    assert(disclose(isActive(callerKey)), "Contractor is deactivated");
+
+    // 1c. Task 26: structural write-lockout, independent of and in
+    // addition to the whitelist check above. Closes a real gap found by
+    // direct inspection: approvedContractors is a separate map from
+    // roleRegistry, so nothing previously stopped an ADMIN from
+    // mistakenly (or otherwise) adding an AUDITOR-role identity's key to
+    // approvedContractors, after which that identity could write real
+    // task content despite holding the AUDITOR role. This assert makes
+    // that structurally impossible rather than relying on admin
+    // discipline. Deliberately placed AFTER the whitelist check (not
+    // before) so the pre-existing "never-approved caller submits ->
+    // clean false" behavior (see test scenario 11 in tests/three-party.mjs)
+    // is unchanged for an auditor who was never whitelisted in the first
+    // place -- this guard only fires for the "mistakenly whitelisted"
+    // case the gap above describes. Any future content-writing circuit
+    // (e.g. a line-item-write-shaped circuit) must carry this same guard
+    // -- see BACKLOG.md "Task 26" for the full design rationale.
+    assert(!hasRole(callerKey, Role.AUDITOR), "Auditors cannot write");
+
+    // 2. Check Task doesn't already exist
+    const exists = taskCommitments.member(disclose(taskId));
+    if (disclose(exists)) {
+        return false;
+    }
+
+    // 3. Build the real value -- witness-held, never disclosed -- and
+    // commit it. `contractorId` is the in-circuit-derived `callerKey`,
+    // never a caller-supplied argument, same as the pre-29b design.
+    const value = TaskCommitValue {
+        taskId: taskId,
+        segmentId: segmentId,
+        contractorId: callerKey,
+        timestamp: timestamp,
+        status: status,
+        reportHash: reportHash,
+        measurementsHash: measurementsHash
+    };
+    const commitment = persistentCommit<TaskCommitValue>(value, rand);
+
+    // 4. Store ONLY the commitment, keyed by the one genuinely public
+    // identifier (taskId -- already used as a route param throughout
+    // this API, same public-handle role it's always had).
+    taskCommitments.insert(disclose(taskId), commitment);
+    return true;
+}
+
+// Task 29b: `taskRecords`/`PublicTaskRecord` are gone -- there is no
+// plaintext left on-chain to return. This circuit's return type changes
+// from `PublicTaskRecord` to `Bytes<32>` (the commitment); the name and
+// call-count semantics stay the same deliberately (api-server's caching
+// tests key heavily off `circuitCalls.getTaskStatus`'s COUNT, not its
+// return shape, and renaming would churn that bookkeeping for no benefit
+// this task needs). Rebuilding a real "read the actual content" API
+// surface from the content store, with its own app-layer authorization
+// mirroring what used to be circuit-level checks, is explicitly Section
+// 10's own future, separately-reviewed work -- NOT done here.
+export circuit getTaskStatus(taskId: Bytes<32>): Bytes<32> {
+    return taskCommitments.lookup(disclose(taskId));
+}
+
+// Task 29b: there is no `PrivateTaskDetails` left to disclose a slice of
+// -- `placeholder` (the old Opaque-can't-be-synthesized filler) is gone
+// along with it, since there's nothing left to fill. What's genuinely
+// preserved and still meaningful on-chain: the AUDITOR gate itself, and
+// the audit trail of WHO asserted they viewed WHICH field of WHICH task,
+// WHEN (`disclosureLog`/`disclosedFieldLog`, unchanged writes) -- that's
+// real, business-meaningful metadata per Section 9's "intentional
+// identity disclosure" carve-out, not content. The return value changes
+// from the (now-nonexistent) private struct to the task's own commitment,
+// so a caller can cross-check it against whatever (value, salt) they
+// separately pulled from the content store (PRIVACY-ARCHITECTURE.md
+// Section 8's two-step model: app-layer content access + off-chain
+// verification) -- building that actual retrieval/verification surface
+// is Section 8/10's own future work, not this task's.
+export circuit discloseTaskDetails(
+    pubKeyX: Field,
+    pubKeyY: Field,
+    sigRx: Field,
+    sigRy: Field,
+    sigS: Field,
+    nonce: Uint<64>,
+    taskId: Bytes<32>,
+    field: DisclosureField
+): Bytes<32> {
+    const payloadDigest = discloseDigest(taskId, field);
+    const callerKey = verifySignedCaller(pubKeyX, pubKeyY, sigRx, sigRy, sigS, nonce, payloadDigest);
+    assert(hasRole(callerKey, Role.AUDITOR), "Only Auditors can view private details");
+
+    disclosureLog.insert(disclose(taskId), disclose(callerKey));
+    disclosedFieldLog.insert(disclose(taskId), disclose(field));
+
+    return taskCommitments.lookup(disclose(taskId));
+}
+
+// ============================================
+// 5. PURE WRAPPERS FOR OFF-CHAIN SIGNING
+// ============================================
+// Exported *pure* circuits compile to plain functions callable directly from
+// JS (no ledger, no proof) -- see contract/index.d.ts's PureCircuits. The
+// api-server's signing code calls these so the exact same digest/challenge
+// math runs on both the signing side and the verifying side, with zero
+// chance of the two implementations drifting apart.
+
+export circuit deriveKeyIdPure(pubKeyX: Field, pubKeyY: Field): Bytes<32> {
+    return deriveKeyId(pubKeyX, pubKeyY);
+}
+
+export circuit computeChallengePure(
+    sigRx: Field,
+    sigRy: Field,
+    pubKeyX: Field,
+    pubKeyY: Field,
+    nonce: Uint<64>,
+    payloadDigest: Field
+): Field {
+    return computeChallenge(sigRx, sigRy, pubKeyX, pubKeyY, nonce, payloadDigest);
+}
+
+export circuit onboardDigestPure(newUserPubKeyX: Field, newUserPubKeyY: Field, newRole: Role): Field {
+    return onboardDigest(newUserPubKeyX, newUserPubKeyY, newRole);
+}
+
+// Task 30: exposes the Jubjub curve's `d` parameter so api-server/
+// fast-verify.js's off-chain re-implementation of isOnCurveJubjub can
+// assert its own hardcoded copy of this constant matches the contract's
+// real one, by execution, rather than trusting a second hand-copied
+// literal never to drift. No witness/ledger access, same "pure" category
+// as every other *Pure wrapper in this section.
+export circuit jubjubDPure(): Field {
+    return jubjubD();
+}
+
+export circuit addContractorDigestPure(vendorPubKeyX: Field, vendorPubKeyY: Field): Field {
+    return addContractorDigest(vendorPubKeyX, vendorPubKeyY);
+}
+
+export circuit submitTaskDigestPure(
+    taskId: Bytes<32>,
+    segmentId: Bytes<32>,
+    timestamp: Uint<64>,
+    status: Status,
+    reportHash: Bytes<32>,
+    measurementsHash: Bytes<32>,
+    rand: Bytes<32>
+): Field {
+    return submitTaskDigest(taskId, segmentId, timestamp, status, reportHash, measurementsHash, rand);
+}
+
+export circuit discloseDigestPure(taskId: Bytes<32>, field: DisclosureField): Field {
+    return discloseDigest(taskId, field);
+}
+
+export circuit setIdentityStatusDigestPure(targetKeyId: Bytes<32>, active: Boolean): Field {
+    return setIdentityStatusDigest(targetKeyId, active);
+}
+
+export circuit proposeOnboardDigestPure(newUserPubKeyX: Field, newUserPubKeyY: Field, requestedRole: Role): Field {
+    return proposeOnboardDigest(newUserPubKeyX, newUserPubKeyY, requestedRole);
+}
+
+export circuit approvePendingOnboardDigestPure(targetKeyId: Bytes<32>): Field {
+    return approvePendingOnboardDigest(targetKeyId);
+}
+
+export circuit setMemberAccessDigestPure(targetKeyId: Bytes<32>, level: AccessLevel, rand: Bytes<32>): Field {
+    return setMemberAccessDigest(targetKeyId, level, rand);
+}
+
+export circuit setProjectInfoDigestPure(nameHash: Bytes<32>, descriptionHash: Bytes<32>, scopeHash: Bytes<32>, rand: Bytes<32>): Field {
+    return setProjectInfoDigest(nameHash, descriptionHash, scopeHash, rand);
+}
+
+// The free-read companion to `ledger(state).members.lookup(identityHash)`
+// (per this task's own brief) -- pure comparison logic callable
+// off-circuit via `pureCircuits.accessLevelMeetsPure(...)`, no ledger
+// access, no proof, no transaction. Still valid/useful post-29b: it never
+// touched the ledger, it's just an enum-rank comparison -- callers now
+// have to get a real AccessLevel from the content store (not from
+// `memberCommitments`, which only holds a commitment) before this helper
+// has anything meaningful to compare.
+export circuit accessLevelMeetsPure(level: AccessLevel, required: AccessLevel): Boolean {
+    return accessLevelRank(level) >= accessLevelRank(required);
+}
+
+// ============================================
+// 6. PURE WRAPPERS FOR OFF-CHAIN COMMITMENT RECOMPUTATION
+// ============================================
+// Task 29b: callable off-circuit (no ledger, no proof) to recompute
+// EXACTLY what submitTask/setMemberAccess/setProjectInfo committed
+// on-chain, given the (value, salt) pulled from api-server/
+// content-store.js -- the literal mechanical half of Section 7's
+// reconciliation ("recompute commit(value, salt) for settled versions and
+// compare against the chain's actual commitment") and Section 8's
+// auditor verification step. Building the actual reconciliation job/
+// auditor surface that CALLS these is explicitly future work (29d/29e);
+// these three wrappers just make the recompute possible and byte-exact
+// with zero chance of drifting from the real in-circuit computation,
+// same reason every *DigestPure wrapper above exists.
+export circuit submitTaskCommitmentPure(
+    taskId: Bytes<32>,
+    segmentId: Bytes<32>,
+    contractorId: Bytes<32>,
+    timestamp: Uint<64>,
+    status: Status,
+    reportHash: Bytes<32>,
+    measurementsHash: Bytes<32>,
+    rand: Bytes<32>
+): Bytes<32> {
+    const value = TaskCommitValue {
+        taskId: taskId, segmentId: segmentId, contractorId: contractorId,
+        timestamp: timestamp, status: status, reportHash: reportHash, measurementsHash: measurementsHash
+    };
+    return persistentCommit<TaskCommitValue>(value, rand);
+}
+
+export circuit memberAccessCommitmentPure(level: AccessLevel, rand: Bytes<32>): Bytes<32> {
+    const value = MemberAccessCommitValue { level: level };
+    return persistentCommit<MemberAccessCommitValue>(value, rand);
+}
+
+export circuit projectInfoCommitmentPure(nameHash: Bytes<32>, descriptionHash: Bytes<32>, scopeHash: Bytes<32>, rand: Bytes<32>): Bytes<32> {
+    const value = ProjectInfoCommitValue { nameHash: nameHash, descriptionHash: descriptionHash, scopeHash: scopeHash };
+    return persistentCommit<ProjectInfoCommitValue>(value, rand);
+}

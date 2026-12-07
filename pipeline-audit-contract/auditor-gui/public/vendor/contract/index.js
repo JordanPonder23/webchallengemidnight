@@ -1,0 +1,1 @@
+../../../../contract/src/pipeline2-out/contract/index.js

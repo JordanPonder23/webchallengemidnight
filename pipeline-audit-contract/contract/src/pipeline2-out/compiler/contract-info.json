@@ -1,0 +1,1484 @@
+{
+  "compiler-version": "0.31.0",
+  "language-version": "0.23.0",
+  "runtime-version": "0.16.0",
+  "circuits": [
+    {
+      "name": "bootstrapAdmin",
+      "pure": false,
+      "proof": true,
+      "arguments": [
+        {
+          "name": "pubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "pubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRx",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRy",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigS",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "nonce",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Tuple",
+        "types": [
+        ]
+      }
+    },
+    {
+      "name": "onboardUser",
+      "pure": false,
+      "proof": true,
+      "arguments": [
+        {
+          "name": "pubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "pubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRx",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRy",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigS",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "nonce",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        },
+        {
+          "name": "newUserPubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "newUserPubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "newRole",
+          "type": {
+            "type-name": "Enum",
+            "name": "Role",
+            "elements": [
+              "CONTRACTOR",
+              "AUDITOR",
+              "ADMIN",
+              "HR"
+            ]
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Tuple",
+        "types": [
+        ]
+      }
+    },
+    {
+      "name": "addContractor",
+      "pure": false,
+      "proof": true,
+      "arguments": [
+        {
+          "name": "pubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "pubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRx",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRy",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigS",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "nonce",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        },
+        {
+          "name": "vendorPubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "vendorPubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Tuple",
+        "types": [
+        ]
+      }
+    },
+    {
+      "name": "setIdentityStatus",
+      "pure": false,
+      "proof": true,
+      "arguments": [
+        {
+          "name": "pubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "pubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRx",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRy",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigS",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "nonce",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        },
+        {
+          "name": "targetKeyId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "active",
+          "type": {
+            "type-name": "Boolean"
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Tuple",
+        "types": [
+        ]
+      }
+    },
+    {
+      "name": "proposeOnboard",
+      "pure": false,
+      "proof": true,
+      "arguments": [
+        {
+          "name": "pubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "pubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRx",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRy",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigS",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "nonce",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        },
+        {
+          "name": "newUserPubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "newUserPubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "requestedRole",
+          "type": {
+            "type-name": "Enum",
+            "name": "Role",
+            "elements": [
+              "CONTRACTOR",
+              "AUDITOR",
+              "ADMIN",
+              "HR"
+            ]
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Tuple",
+        "types": [
+        ]
+      }
+    },
+    {
+      "name": "approvePendingOnboard",
+      "pure": false,
+      "proof": true,
+      "arguments": [
+        {
+          "name": "pubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "pubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRx",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRy",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigS",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "nonce",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        },
+        {
+          "name": "targetKeyId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Tuple",
+        "types": [
+        ]
+      }
+    },
+    {
+      "name": "setMemberAccess",
+      "pure": false,
+      "proof": true,
+      "arguments": [
+        {
+          "name": "pubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "pubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRx",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRy",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigS",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "nonce",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        },
+        {
+          "name": "targetKeyId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "level",
+          "type": {
+            "type-name": "Enum",
+            "name": "AccessLevel",
+            "elements": [
+              "NONE",
+              "VIEWER",
+              "CONTRIBUTOR"
+            ]
+          }
+        },
+        {
+          "name": "rand",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Tuple",
+        "types": [
+        ]
+      }
+    },
+    {
+      "name": "setProjectInfo",
+      "pure": false,
+      "proof": true,
+      "arguments": [
+        {
+          "name": "pubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "pubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRx",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRy",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigS",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "nonce",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        },
+        {
+          "name": "nameHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "descriptionHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "scopeHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "rand",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Tuple",
+        "types": [
+        ]
+      }
+    },
+    {
+      "name": "submitTask",
+      "pure": false,
+      "proof": true,
+      "arguments": [
+        {
+          "name": "pubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "pubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRx",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRy",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigS",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "nonce",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        },
+        {
+          "name": "taskId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "segmentId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "timestamp",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        },
+        {
+          "name": "status",
+          "type": {
+            "type-name": "Enum",
+            "name": "Status",
+            "elements": [
+              "PENDING",
+              "COMPLETED",
+              "FAILED"
+            ]
+          }
+        },
+        {
+          "name": "reportHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "measurementsHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "rand",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Boolean"
+      }
+    },
+    {
+      "name": "getTaskStatus",
+      "pure": false,
+      "proof": true,
+      "arguments": [
+        {
+          "name": "taskId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Bytes",
+        "length": 32
+      }
+    },
+    {
+      "name": "discloseTaskDetails",
+      "pure": false,
+      "proof": true,
+      "arguments": [
+        {
+          "name": "pubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "pubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRx",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRy",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigS",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "nonce",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        },
+        {
+          "name": "taskId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "field",
+          "type": {
+            "type-name": "Enum",
+            "name": "DisclosureField",
+            "elements": [
+              "REPORT_HASH",
+              "MEASUREMENTS",
+              "ALL"
+            ]
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Bytes",
+        "length": 32
+      }
+    },
+    {
+      "name": "deriveKeyIdPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "pubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "pubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Bytes",
+        "length": 32
+      }
+    },
+    {
+      "name": "computeChallengePure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "sigRx",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "sigRy",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "pubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "pubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "nonce",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        },
+        {
+          "name": "payloadDigest",
+          "type": {
+            "type-name": "Field"
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Field"
+      }
+    },
+    {
+      "name": "onboardDigestPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "newUserPubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "newUserPubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "newRole",
+          "type": {
+            "type-name": "Enum",
+            "name": "Role",
+            "elements": [
+              "CONTRACTOR",
+              "AUDITOR",
+              "ADMIN",
+              "HR"
+            ]
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Field"
+      }
+    },
+    {
+      "name": "jubjubDPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+      ],
+      "result-type": {
+        "type-name": "Field"
+      }
+    },
+    {
+      "name": "addContractorDigestPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "vendorPubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "vendorPubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Field"
+      }
+    },
+    {
+      "name": "submitTaskDigestPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "taskId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "segmentId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "timestamp",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        },
+        {
+          "name": "status",
+          "type": {
+            "type-name": "Enum",
+            "name": "Status",
+            "elements": [
+              "PENDING",
+              "COMPLETED",
+              "FAILED"
+            ]
+          }
+        },
+        {
+          "name": "reportHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "measurementsHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "rand",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Field"
+      }
+    },
+    {
+      "name": "discloseDigestPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "taskId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "field",
+          "type": {
+            "type-name": "Enum",
+            "name": "DisclosureField",
+            "elements": [
+              "REPORT_HASH",
+              "MEASUREMENTS",
+              "ALL"
+            ]
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Field"
+      }
+    },
+    {
+      "name": "setIdentityStatusDigestPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "targetKeyId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "active",
+          "type": {
+            "type-name": "Boolean"
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Field"
+      }
+    },
+    {
+      "name": "proposeOnboardDigestPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "newUserPubKeyX",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "newUserPubKeyY",
+          "type": {
+            "type-name": "Field"
+          }
+        },
+        {
+          "name": "requestedRole",
+          "type": {
+            "type-name": "Enum",
+            "name": "Role",
+            "elements": [
+              "CONTRACTOR",
+              "AUDITOR",
+              "ADMIN",
+              "HR"
+            ]
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Field"
+      }
+    },
+    {
+      "name": "approvePendingOnboardDigestPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "targetKeyId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Field"
+      }
+    },
+    {
+      "name": "setMemberAccessDigestPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "targetKeyId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "level",
+          "type": {
+            "type-name": "Enum",
+            "name": "AccessLevel",
+            "elements": [
+              "NONE",
+              "VIEWER",
+              "CONTRIBUTOR"
+            ]
+          }
+        },
+        {
+          "name": "rand",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Field"
+      }
+    },
+    {
+      "name": "setProjectInfoDigestPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "nameHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "descriptionHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "scopeHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "rand",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Field"
+      }
+    },
+    {
+      "name": "accessLevelMeetsPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "level",
+          "type": {
+            "type-name": "Enum",
+            "name": "AccessLevel",
+            "elements": [
+              "NONE",
+              "VIEWER",
+              "CONTRIBUTOR"
+            ]
+          }
+        },
+        {
+          "name": "required",
+          "type": {
+            "type-name": "Enum",
+            "name": "AccessLevel",
+            "elements": [
+              "NONE",
+              "VIEWER",
+              "CONTRIBUTOR"
+            ]
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Boolean"
+      }
+    },
+    {
+      "name": "submitTaskCommitmentPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "taskId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "segmentId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "contractorId",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "timestamp",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        },
+        {
+          "name": "status",
+          "type": {
+            "type-name": "Enum",
+            "name": "Status",
+            "elements": [
+              "PENDING",
+              "COMPLETED",
+              "FAILED"
+            ]
+          }
+        },
+        {
+          "name": "reportHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "measurementsHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "rand",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Bytes",
+        "length": 32
+      }
+    },
+    {
+      "name": "memberAccessCommitmentPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "level",
+          "type": {
+            "type-name": "Enum",
+            "name": "AccessLevel",
+            "elements": [
+              "NONE",
+              "VIEWER",
+              "CONTRIBUTOR"
+            ]
+          }
+        },
+        {
+          "name": "rand",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Bytes",
+        "length": 32
+      }
+    },
+    {
+      "name": "projectInfoCommitmentPure",
+      "pure": true,
+      "proof": false,
+      "arguments": [
+        {
+          "name": "nameHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "descriptionHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "scopeHash",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "rand",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Bytes",
+        "length": 32
+      }
+    }
+  ],
+  "witnesses": [
+  ],
+  "contracts": [
+  ],
+  "ledger": [
+    {
+      "name": "roleRegistry",
+      "index": 0,
+      "exported": true,
+      "storage": "Map",
+      "key": {
+        "type-name": "Bytes",
+        "length": 32
+      },
+      "value": {
+        "type-name": "Enum",
+        "name": "Role",
+        "elements": [
+          "CONTRACTOR",
+          "AUDITOR",
+          "ADMIN",
+          "HR"
+        ]
+      }
+    },
+    {
+      "name": "taskCommitments",
+      "index": 1,
+      "exported": true,
+      "storage": "Map",
+      "key": {
+        "type-name": "Bytes",
+        "length": 32
+      },
+      "value": {
+        "type-name": "Bytes",
+        "length": 32
+      }
+    },
+    {
+      "name": "approvedContractors",
+      "index": 2,
+      "exported": true,
+      "storage": "Map",
+      "key": {
+        "type-name": "Bytes",
+        "length": 32
+      },
+      "value": {
+        "type-name": "Boolean"
+      }
+    },
+    {
+      "name": "adminBootstrapped",
+      "index": 3,
+      "exported": false,
+      "storage": "Cell",
+      "type": {
+        "type-name": "Boolean"
+      }
+    },
+    {
+      "name": "nonces",
+      "index": 4,
+      "exported": true,
+      "storage": "Map",
+      "key": {
+        "type-name": "Bytes",
+        "length": 32
+      },
+      "value": {
+        "type-name": "Uint",
+        "maxval": 18446744073709551615
+      }
+    },
+    {
+      "name": "disclosureLog",
+      "index": 5,
+      "exported": false,
+      "storage": "Map",
+      "key": {
+        "type-name": "Bytes",
+        "length": 32
+      },
+      "value": {
+        "type-name": "Bytes",
+        "length": 32
+      }
+    },
+    {
+      "name": "disclosedFieldLog",
+      "index": 6,
+      "exported": false,
+      "storage": "Map",
+      "key": {
+        "type-name": "Bytes",
+        "length": 32
+      },
+      "value": {
+        "type-name": "Enum",
+        "name": "DisclosureField",
+        "elements": [
+          "REPORT_HASH",
+          "MEASUREMENTS",
+          "ALL"
+        ]
+      }
+    },
+    {
+      "name": "identityStatus",
+      "index": 7,
+      "exported": true,
+      "storage": "Map",
+      "key": {
+        "type-name": "Bytes",
+        "length": 32
+      },
+      "value": {
+        "type-name": "Boolean"
+      }
+    },
+    {
+      "name": "pendingOnboarding",
+      "index": 8,
+      "exported": false,
+      "storage": "Map",
+      "key": {
+        "type-name": "Bytes",
+        "length": 32
+      },
+      "value": {
+        "type-name": "Enum",
+        "name": "Role",
+        "elements": [
+          "CONTRACTOR",
+          "AUDITOR",
+          "ADMIN",
+          "HR"
+        ]
+      }
+    },
+    {
+      "name": "projectInfoCommitment",
+      "index": 9,
+      "exported": true,
+      "storage": "Cell",
+      "type": {
+        "type-name": "Bytes",
+        "length": 32
+      }
+    },
+    {
+      "name": "memberCommitments",
+      "index": 10,
+      "exported": true,
+      "storage": "Map",
+      "key": {
+        "type-name": "Bytes",
+        "length": 32
+      },
+      "value": {
+        "type-name": "Bytes",
+        "length": 32
+      }
+    },
+    {
+      "name": "membershipLog",
+      "index": 11,
+      "exported": true,
+      "storage": "Map",
+      "key": {
+        "type-name": "Uint",
+        "maxval": 18446744073709551615
+      },
+      "value": {
+        "type-name": "Struct",
+        "name": "MembershipLogEntry",
+        "elements": [
+          {
+            "name": "identityHash",
+            "type": {
+              "type-name": "Bytes",
+              "length": 32
+            }
+          },
+          {
+            "name": "levelCommitment",
+            "type": {
+              "type-name": "Bytes",
+              "length": 32
+            }
+          },
+          {
+            "name": "actingAdmin",
+            "type": {
+              "type-name": "Bytes",
+              "length": 32
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "membershipLogSeq",
+      "index": 12,
+      "exported": true,
+      "storage": "Counter"
+    }
+  ]
+}
