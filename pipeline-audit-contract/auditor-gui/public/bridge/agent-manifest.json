@@ -1,0 +1,10 @@
+{
+  "networks": [
+    {
+      "name": "pipeline_auditor"
+    }
+  ],
+  "actions": {
+    "version": 1
+  }
+}

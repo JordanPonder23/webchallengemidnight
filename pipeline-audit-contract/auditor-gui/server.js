@@ -190,6 +190,22 @@ async function proxyAudit(req, res, pathname) {
     }
 }
 
+// ---- Agent-network public files (AGENTIC-WEB-SPEC.md Section 2/8: agent-manifest.json
+// and every network file it declares need public GET + CORS; agentify-website-skill's
+// scripts/serve_site.mjs sends these on exactly this file set, replicated here since
+// this GUI runs its own hand-rolled server rather than that dev-only script).
+const AGENT_PUBLIC_PATHS = new Set([
+    '/agent-manifest.json',
+    '/links.json',
+    '/agent-mcp.json',
+    '/pipeline_auditor.network.json',
+    '/.well-known/nsdeploy.json',
+    '/.well-known/nsdeploy-agent.json',
+]);
+// The coded-tool sandbox worker needs this CSP (AGENTIC-WEB-SPEC.md Section 6: coded
+// tools run isolated, no network, no further workers) -- same policy serve_site.mjs sends.
+const WORKER_CSP = "default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'";
+
 function serveStatic(req, res, pathname) {
     const rel = pathname === '/' ? '/index.html' : pathname;
     const filePath = path.join(PUBLIC_DIR, rel);
@@ -204,7 +220,14 @@ function serveStatic(req, res, pathname) {
             return res.end('Not found');
         }
         const ext = path.extname(filePath);
-        res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+        const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
+        if (AGENT_PUBLIC_PATHS.has(pathname)) {
+            headers['Access-Control-Allow-Origin'] = '*';
+        }
+        if (pathname === '/runtime/sandbox-worker.js') {
+            headers['Content-Security-Policy'] = WORKER_CSP;
+        }
+        res.writeHead(200, headers);
         res.end(data);
     });
 }

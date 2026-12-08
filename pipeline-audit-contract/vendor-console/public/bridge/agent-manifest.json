@@ -1,0 +1,10 @@
+{
+  "networks": [
+    {
+      "name": "pipeline_vendor"
+    }
+  ],
+  "actions": {
+    "version": 1
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "brand": "Pipeline Audit Vendor Console Assistant",
+  "networks": [
+    {
+      "name": "pipeline_vendor",
+      "front_man": "pipeline_vendor_assistant",
+      "hocon": "./pipeline_vendor.network.json",
+      "description": "Check contractor eligibility and submit a signed, on-chain pipeline maintenance task report.",
+      "tags": [
+        "agentified-website"
+      ],
+      "sample_queries": [
+        "Which contractor identities can I submit as, and is the chain connected right now?",
+        "Would submit_task work right now for contractor \"vendor\" and task ID \"seg-a7-2026-12-07\"?",
+        "Submit a COMPLETED task report for segment seg-A7 as contractor \"vendor\", report hash sha256-abc123, measurements \"pressure 45psi, no corrosion\", using the current time.",
+        "Has task \"seg-a7-2026-12-07\" settled on-chain yet?",
+        "Can you edit a task I already submitted?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local page actions only -- this network calls no partner agentic sites."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "pipeline_vendor",
+    "front_man": "pipeline_vendor_assistant",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#146c2e"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "pipeline_vendor",
+        "front_man": "pipeline_vendor_assistant",
+        "aliases": [
+          "pipeline_vendor",
+          "pipeline_vendor_assistant"
+        ],
+        "url": "pipeline_vendor"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_vendor_console_state",
+      "check_task_eligibility",
+      "submit_task",
+      "check_task_status"
+    ]
+  }
+}

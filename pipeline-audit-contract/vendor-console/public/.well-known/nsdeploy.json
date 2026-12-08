@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "pipeline_vendor",
+      "front_man": "pipeline_vendor_assistant",
+      "aliases": [
+        "pipeline_vendor",
+        "pipeline_vendor_assistant"
+      ],
+      "url": "pipeline_vendor"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

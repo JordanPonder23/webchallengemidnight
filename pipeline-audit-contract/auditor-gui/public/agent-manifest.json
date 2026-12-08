@@ -1,0 +1,78 @@
+{
+  "brand": "Pipeline Audit Auditor Console Assistant",
+  "networks": [
+    {
+      "name": "pipeline_auditor",
+      "front_man": "pipeline_auditor_assistant",
+      "hocon": "./pipeline_auditor.network.json",
+      "description": "Independently verify a pipeline maintenance record against its on-chain commitment, with no decryption and no content-store changes.",
+      "tags": [
+        "agentified-website"
+      ],
+      "sample_queries": [
+        "Which auditor identities can I act as, and is the chain connected right now?",
+        "List every record on file so I can pick one to compare.",
+        "Compare task \"seg-a7-2026-12-07\" against the chain as auditor \"auditor\".",
+        "Does the content-store value for this task match its real on-chain commitment?",
+        "Can you decrypt or change this record?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local page actions only -- this network calls no partner agentic sites."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "pipeline_auditor",
+    "front_man": "pipeline_auditor_assistant",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1b5e8a"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "pipeline_auditor",
+        "front_man": "pipeline_auditor_assistant",
+        "aliases": [
+          "pipeline_auditor",
+          "pipeline_auditor_assistant"
+        ],
+        "url": "pipeline_auditor"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_auditor_console_state",
+      "compare_record",
+      "list_records"
+    ]
+  }
+}

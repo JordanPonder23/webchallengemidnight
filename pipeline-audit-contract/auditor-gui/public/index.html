@@ -22,6 +22,7 @@
   }
 }
 </script>
+<script type="module" src="/site.js"></script>
 </head>
 <body>
 <header>
@@ -93,6 +94,21 @@
     <button id="list-records-btn">List all known records</button>
     <div id="records-list" class="result"></div>
     <div id="compare-result" class="result"></div>
+  </section>
+
+  <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+    <h2 id="assistant-heading">Ask the Auditor Console assistant</h2>
+    <p>List known records or verify one against its on-chain commitment by chatting instead of using the form above. It calls the exact same functions this page's own compare button does -- no decryption, ever.</p>
+    <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below.</p>
+    <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+    <div id="agent-app">
+      <div data-ns-slot="header"></div>
+      <div class="assistant-panels">
+        <div data-ns-slot="chat"></div>
+        <div data-ns-slot="agents"></div>
+      </div>
+      <div data-ns-slot="settings"></div>
+    </div>
   </section>
 </main>
 

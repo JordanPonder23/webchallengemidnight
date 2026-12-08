@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "pipeline_auditor",
+      "front_man": "pipeline_auditor_assistant",
+      "aliases": [
+        "pipeline_auditor",
+        "pipeline_auditor_assistant"
+      ],
+      "url": "pipeline_auditor"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

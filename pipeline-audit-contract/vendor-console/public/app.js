@@ -5,17 +5,14 @@
 // tab" story) -- this file signs submitTask calls instead of disclose
 // calls, and adds the optimistic-UI + passive-widget mechanics that are
 // this task's actual deliverable.
-import { deriveKeypairFromSeed, signSubmitTask, keyIdFor } from './signing-browser.js';
-
-function bytes32(str) {
-    const buf = new TextEncoder().encode(str);
-    if (buf.length > 32) {
-        throw new Error(`"${str}" is ${buf.length} UTF-8 bytes, over the 32-byte limit`);
-    }
-    const out = new Uint8Array(32);
-    out.set(buf);
-    return out;
-}
+// 2026-12-07: wallet loading and the submit flow below now go through page.js's
+// VendorPage, the single page object the agent's site-actions.js also calls -- per
+// agentify-website-skill/references/site_actions.md's "the assistant must call the
+// same functions as the page's own buttons and forms" rule. deriveKeypairFromSeed and
+// keyIdFor are still imported directly here only for the identity-preview UI (the
+// "Acting as: ..." line), which has no business-logic outcome to keep in sync.
+import { deriveKeypairFromSeed, keyIdFor } from './signing-browser.js';
+import { VendorPage } from './page.js';
 
 function toHex(bytesOrBigints) {
     return Array.from(bytesOrBigints)
@@ -35,12 +32,6 @@ function shortHex(hex, startLen = 8, endLen = 6) {
     if (!hex || hex.length <= startLen + endLen + 1) return hex || '';
     return `${hex.slice(0, startLen)}…${hex.slice(-endLen)}`;
 }
-
-// Mirrors api-server/server.js's own STATUS_ENUM/STATUS_LABEL -- the form's
-// dropdown value (a label) needs to become the numeric enum submitTaskDigestPure
-// expects for signing, and the preview needs to show the SAME label the
-// server's own publicRecord will end up carrying.
-const STATUS_ENUM = { PENDING: 0, COMPLETED: 1, FAILED: 2 };
 
 function humanizeError(status, body) {
     const raw = body?.error || '';
@@ -91,12 +82,12 @@ function roleLabel(wallet) {
 
 async function loadWallets() {
     const select = document.getElementById('wallet-select');
-    try {
-        const res = await fetch('/api/wallets');
-        const body = await res.json();
-        wallets = body.wallets || [];
-    } catch (err) {
-        select.insertAdjacentHTML('beforeend', `<option disabled>Failed to load wallets: ${escapeHtml(err.message)}</option>`);
+    // page.js already fetched /api/wallets once (top-level await, at module load) --
+    // reuse that instead of a second fetch. Same array VendorPage's own methods read,
+    // so this dropdown and the agent tools never disagree about who exists.
+    wallets = VendorPage.wallets;
+    if (!wallets.length) {
+        select.insertAdjacentHTML('beforeend', '<option disabled>No wallets found (is api-server reachable?)</option>');
         return;
     }
 
@@ -226,35 +217,17 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
         return;
     }
 
-    let taskIdBytes, segmentIdBytes, reportHashBytes;
-    try {
-        taskIdBytes = bytes32(task.taskId);
-        segmentIdBytes = bytes32(task.segmentId);
-        reportHashBytes = bytes32(task.reportHash);
-    } catch (err) {
-        el.textContent = err.message;
-        return;
-    }
-
     el.textContent = 'Signing locally...';
-    let identity, keyIdHex, sig;
+    let identity, keyIdHex;
     try {
         identity = await deriveKeypairFromSeed(seed);
         keyIdHex = toHex(keyIdFor(identity.pkX, identity.pkY));
-        sig = await signSubmitTask(identity, BigInt(nonce), {
-            taskId: taskIdBytes,
-            segmentId: segmentIdBytes,
-            timestamp: BigInt(task.timestamp),
-            status: STATUS_ENUM[task.status],
-            reportHash: reportHashBytes,
-            measurements: task.measurements,
-        });
     } catch (err) {
         el.textContent = `Signing failed: ${err.message}`;
         return;
     }
 
-    // ---- The optimistic-UI deliverable itself: render BEFORE fetch() ----
+    // ---- The optimistic-UI deliverable itself: render BEFORE the real submit ----
     const preview = {
         taskId: task.taskId,
         segmentId: task.segmentId,
@@ -270,58 +243,43 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
     document.getElementById('watch-task-id').value = task.taskId;
     startWatching(task.taskId);
 
-    const { ok, status, body } = await showResultData('/api/tasks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            pubKeyX: sig.pubKeyX.toString(),
-            pubKeyY: sig.pubKeyY.toString(),
-            sigRx: sig.sigRx.toString(),
-            sigRy: sig.sigRy.toString(),
-            sigS: sig.sigS.toString(),
-            nonce: sig.nonce.toString(),
-            rand: sig.rand,
+    // The real sign+submit+interpret implementation now lives in page.js's
+    // VendorPage -- the exact function site-actions.js's agent tool calls too. See
+    // page.js's _signAndSubmit/submitTaskWithSeed for what this one call does.
+    let receipt;
+    try {
+        receipt = await VendorPage.submitTaskWithSeed({
+            seed,
+            nonce,
             taskId: task.taskId,
             segmentId: task.segmentId,
-            timestamp: task.timestamp,
             status: task.status,
             reportHash: task.reportHash,
-            detailedMeasurements: task.measurements,
-        }),
-    });
-
-    if (!ok) {
-        renderError(el, status, body);
+            measurements: task.measurements,
+            timestamp: task.timestamp,
+        });
+    } catch (err) {
+        // Unexpected failure (network error, unparseable response) -- VendorPage
+        // throws only for these; a clean on-chain rejection comes back as
+        // {ok: false, reason} instead, handled below.
+        renderError(el, 0, { error: err.message });
         return;
     }
 
-    // Task 30's own comment: submitTask returns a clean `false` (not a
-    // throw) for "already exists" / "caller not approved" -- an HTTP 200
-    // with `result === false` is a REAL rejection, not a success, and must
-    // roll back exactly like a thrown/non-2xx response. See BACKLOG.md's
-    // Task 30 entry, direction point 1, for why this is called out
-    // explicitly rather than left to be discovered the hard way.
-    const submitted = body.result?.private?.result ?? body.result?.public?.result;
-    if (submitted !== true) {
-        renderRolledBack(el, 'the chain accepted the request but returned <code>false</code> — the task likely already exists, or this signer is not an approved contractor (the circuit does not distinguish which).', preview);
+    if (!receipt.ok) {
+        renderRolledBack(el, escapeHtml(receipt.reason), preview);
         return;
     }
 
-    // Success: re-fetch the real record through the SAME GET route the
-    // passive widget uses -- never trust the raw CallResult shape as the
-    // display value, and never bypass Task 30's shared-cache overlay for
-    // this read either (see this file's own proxyGetTask comment in
-    // vendor-console/server.js).
-    const real = await showResultData(`/api/tasks/${encodeURIComponent(task.taskId)}`);
-    if (real.ok) {
-        renderSettled(el, real.body, keyIdHex);
+    if (receipt.record) {
+        renderSettled(el, receipt.record, keyIdHex);
     } else {
-        // Settled on-chain (submitted === true above), but the read-back
+        // Settled on-chain (receipt.ok === true above), but the read-back
         // itself failed -- still a success, just report it plainly rather
         // than pretending we have the server's row.
         el.innerHTML = `
-            <div class="success-banner">✅ SETTLED on-chain, but the read-back request failed (HTTP ${real.status}) -- see raw response.</div>
-            <details class="raw-response"><summary>raw response</summary><pre>${escapeHtml(JSON.stringify(real.body, null, 2))}</pre></details>
+            <div class="success-banner">✅ SETTLED on-chain (settlementState: ${escapeHtml(receipt.settlementState)}), but the read-back could not be rendered -- see raw receipt.</div>
+            <details class="raw-response"><summary>raw receipt</summary><pre>${escapeHtml(JSON.stringify(receipt, null, 2))}</pre></details>
         `;
     }
 });

@@ -17,17 +17,13 @@
 // fields (pubKeyX, pubKeyY, sigRx, sigRy, sigS, nonce) go over the wire,
 // to this GUI's own server, which forwards them to api-server unread (see
 // auditor-gui/server.js's proxyAudit).
-import { deriveKeypairFromSeed, signDisclose, keyIdFor, DISCLOSURE_FIELD } from './signing-browser.js';
-
-function bytes32(str) {
-    const buf = new TextEncoder().encode(str);
-    if (buf.length > 32) {
-        throw new Error(`"${str}" is ${buf.length} UTF-8 bytes, over the 32-byte limit`);
-    }
-    const out = new Uint8Array(32);
-    out.set(buf);
-    return out;
-}
+// 2026-12-07: the compare/list flows below now go through page.js's AuditorPage, the
+// single page object the agent's site-actions.js also calls -- per
+// agentify-website-skill/references/site_actions.md's "same functions" rule.
+// deriveKeypairFromSeed/keyIdFor are still imported directly here only for the
+// identity-preview UI, which has no business-logic outcome to keep in sync.
+import { deriveKeypairFromSeed, keyIdFor } from './signing-browser.js';
+import { AuditorPage } from './page.js';
 
 function toHex(bytesOrBigints) {
     return Array.from(bytesOrBigints)
@@ -100,12 +96,11 @@ function roleLabel(wallet) {
 
 async function loadWallets() {
     const select = document.getElementById('wallet-select');
-    try {
-        const res = await fetch('/api/wallets');
-        const body = await res.json();
-        wallets = body.wallets || [];
-    } catch (err) {
-        select.insertAdjacentHTML('beforeend', `<option disabled>Failed to load wallets: ${escapeHtml(err.message)}</option>`);
+    // page.js already fetched /api/wallets once (top-level await, at module load) --
+    // reuse that instead of a second fetch. Same array AuditorPage's own methods read.
+    wallets = AuditorPage.wallets;
+    if (!wallets.length) {
+        select.insertAdjacentHTML('beforeend', '<option disabled>No wallets found (is api-server reachable?)</option>');
         return;
     }
 
@@ -176,34 +171,9 @@ loadContractStatus();
 
 // ---- Compare a record against the chain ----
 //
-// Each record kind below maps to exactly one api-server/server.js route
-// (see that file's own comment on the AUDITOR ACCESS SURFACE section for
-// why the "proof anchor" shape differs for task vs. member/project-info).
-// `proofField` is the DISCLOSURE_FIELD granularity the route itself
-// hard-codes when it calls discloseTaskDetails to prove Role.AUDITOR --
-// the signature has to be computed over the SAME (taskId, field) pair the
-// server will replay on-chain, or the chain's own signature check fails.
-const RECORD_KINDS = {
-    task: {
-        proofField: DISCLOSURE_FIELD.ALL,
-        pathFor: (ids) => `/api/audit/tasks/${encodeURIComponent(ids.taskId)}`,
-        proofTaskIdFor: (ids) => ids.taskId,
-        extraBody: () => ({}),
-    },
-    member: {
-        proofField: DISCLOSURE_FIELD.REPORT_HASH,
-        pathFor: (ids) => `/api/audit/project/members/${encodeURIComponent(ids.identityHash.toLowerCase())}`,
-        proofTaskIdFor: (ids) => ids.proofTaskId,
-        extraBody: (ids) => ({ proofTaskId: ids.proofTaskId }),
-    },
-    'project-info': {
-        proofField: DISCLOSURE_FIELD.REPORT_HASH,
-        pathFor: () => '/api/audit/project/info',
-        proofTaskIdFor: (ids) => ids.proofTaskId,
-        extraBody: (ids) => ({ proofTaskId: ids.proofTaskId }),
-    },
-};
-
+// The per-kind (proofField/pathFor/proofTaskIdFor) table that used to live here moved
+// into page.js's RECORD_KINDS (AuditorPage._signAndCompare) -- this file only still
+// needs to know which form fields to show per kind.
 function updateRecordKindFields() {
     const kind = document.getElementById('record-kind').value;
     document.getElementById('task-id-field').style.display = kind === 'task' ? '' : 'none';
@@ -289,53 +259,29 @@ document.getElementById('compare-btn').addEventListener('click', async () => {
     const seed = document.getElementById('compare-seed').value.trim();
     const nonce = document.getElementById('compare-nonce').value.trim();
     const el = document.getElementById('compare-result');
-    const spec = RECORD_KINDS[kind];
     const ids = collectIds();
 
     if (!seed || !nonce) { el.textContent = 'Signer seed and nonce are both required.'; return; }
-    if (kind === 'task' && !ids.taskId) { el.textContent = 'Enter a task ID.'; return; }
-    if (kind === 'member' && (!ids.identityHash || !ids.proofTaskId)) { el.textContent = 'Enter the member identity hash and a proof task ID.'; return; }
-    if (kind === 'project-info' && !ids.proofTaskId) { el.textContent = 'Enter a proof task ID.'; return; }
-
-    const proofTaskId = spec.proofTaskIdFor(ids);
-    let proofTaskIdBytes;
-    try {
-        proofTaskIdBytes = bytes32(proofTaskId);
-    } catch (err) {
-        el.textContent = err.message;
-        return;
-    }
 
     el.textContent = 'Signing locally...';
+    // The real sign+submit+interpret implementation now lives in page.js's
+    // AuditorPage -- the exact function site-actions.js's agent tool calls too.
+    let receipt;
     try {
-        const identity = await deriveKeypairFromSeed(seed);
-        const sig = signDisclose(identity, BigInt(nonce), proofTaskIdBytes, spec.proofField);
-        const { ok, status, body } = await showResultData(spec.pathFor(ids), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                pubKeyX: sig.pubKeyX.toString(),
-                pubKeyY: sig.pubKeyY.toString(),
-                sigRx: sig.sigRx.toString(),
-                sigRy: sig.sigRy.toString(),
-                sigS: sig.sigS.toString(),
-                nonce: sig.nonce.toString(),
-                ...spec.extraBody(ids),
-            }),
-        });
-        if (!ok) { renderError(el, status, body); return; }
-        renderCompareResult(el, body);
+        receipt = await AuditorPage.compareRecordWithSeed({ seed, nonce, kind, ...ids });
     } catch (err) {
         el.textContent = `Signing failed: ${err.message}`;
+        return;
     }
+    if (!receipt.ok) { renderError(el, 400, { error: receipt.reason }); return; }
+    renderCompareResult(el, receipt);
 });
 
-// ---- List all known records: POST /api/audit/records ----
+// ---- List all known records ----
 //
-// Needs its own proof anchor too (same reason as member/project-info
-// above) -- reuses whichever of "proof task ID" / "task ID" field
-// currently has something typed into it, so a presenter doesn't have to
-// re-type the same taskId into two places when only comparing tasks.
+// Needs its own proof anchor too (same reason as member/project-info above) --
+// reuses whichever of "proof task ID" / "task ID" field currently has something
+// typed into it, so a presenter doesn't have to re-type the same taskId twice.
 document.getElementById('list-records-btn').addEventListener('click', async () => {
     const seed = document.getElementById('compare-seed').value.trim();
     const nonce = document.getElementById('compare-nonce').value.trim();
@@ -346,49 +292,30 @@ document.getElementById('list-records-btn').addEventListener('click', async () =
     if (!seed || !nonce) { el.textContent = 'Signer seed and nonce are both required.'; return; }
     if (!proofTaskId) { el.textContent = 'Enter a task ID (section above) to use as the proof anchor first.'; return; }
 
-    let proofTaskIdBytes;
-    try {
-        proofTaskIdBytes = bytes32(proofTaskId);
-    } catch (err) {
-        el.textContent = err.message;
-        return;
-    }
-
     el.textContent = 'Signing locally...';
+    let receipt;
     try {
-        const identity = await deriveKeypairFromSeed(seed);
-        const sig = signDisclose(identity, BigInt(nonce), proofTaskIdBytes, DISCLOSURE_FIELD.REPORT_HASH);
-        const { ok, status, body } = await showResultData('/api/audit/records', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                pubKeyX: sig.pubKeyX.toString(),
-                pubKeyY: sig.pubKeyY.toString(),
-                sigRx: sig.sigRx.toString(),
-                sigRy: sig.sigRy.toString(),
-                sigS: sig.sigS.toString(),
-                nonce: sig.nonce.toString(),
-                proofTaskId,
-            }),
-        });
-        if (!ok) { renderError(el, status, body); return; }
-        const recordIds = body.recordIds || [];
-        if (!recordIds.length) {
-            el.innerHTML = '<p class="hint">No records in the content store yet.</p>';
-            return;
-        }
-        el.innerHTML = `
-            <p class="hint">${recordIds.length} record(s) on file — click one to load it into the compare form above.</p>
-            <table>
-                <thead><tr><th>Record ID</th><th></th></tr></thead>
-                <tbody>${recordIds.map((id) => `<tr class="use-task-row" data-record-id="${escapeHtml(id)}"><td><span class="keyid">${escapeHtml(id)}</span></td><td>use ↑</td></tr>`).join('')}</tbody>
-            </table>
-        `;
-        for (const row of el.querySelectorAll('tr.use-task-row')) {
-            row.addEventListener('click', () => loadRecordIdIntoForm(row.dataset.recordId));
-        }
+        receipt = await AuditorPage.listRecordsWithSeed({ seed, nonce, proofTaskId });
     } catch (err) {
         el.textContent = `Signing failed: ${err.message}`;
+        return;
+    }
+    if (!receipt.ok) { renderError(el, 400, { error: receipt.reason }); return; }
+
+    const recordIds = receipt.recordIds || [];
+    if (!recordIds.length) {
+        el.innerHTML = '<p class="hint">No records in the content store yet.</p>';
+        return;
+    }
+    el.innerHTML = `
+        <p class="hint">${recordIds.length} record(s) on file — click one to load it into the compare form above.</p>
+        <table>
+            <thead><tr><th>Record ID</th><th></th></tr></thead>
+            <tbody>${recordIds.map((id) => `<tr class="use-task-row" data-record-id="${escapeHtml(id)}"><td><span class="keyid">${escapeHtml(id)}</span></td><td>use ↑</td></tr>`).join('')}</tbody>
+        </table>
+    `;
+    for (const row of el.querySelectorAll('tr.use-task-row')) {
+        row.addEventListener('click', () => loadRecordIdIntoForm(row.dataset.recordId));
     }
 });
 
