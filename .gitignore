@@ -2,4 +2,8 @@ node_modules/
 *.log
 .env
 *.env.preprod
-pipeline-audit-contract/wallets/
+# 2026-12-07: narrowed during fork-baseline validation -- the old blanket
+# "pipeline-audit-contract/wallets/" entry excluded committed source (parties.mjs,
+# ensure-funded.mjs) along with the generated per-environment seed files it was meant
+# to ignore. See wallets/parties.mjs's own header and FORK-BASELINE.md.
+pipeline-audit-contract/wallets/*.env
