@@ -216,3 +216,60 @@ Not touched: BACKLOG.md's task list and this file's §7 build order still descri
 PRE-gap-analysis shape (propose-don't-execute discipline maintained) -- a human should
 reconcile both against `SPEC-GAP-ANALYSIS.md` §4 and this entry. Deployment spike, demo
 seed/storyboard, and community writeup tasks: untouched, still open.
+
+### 2026-12-07 — Live design conversation: BACKLOG.md reconciled for Tasks 1 and 2
+
+Human is working through the blocked tasks live, in conversation, rather than approving
+a batch update -- expect more BACKLOG.md edits to land this way over the same session,
+each only after explicit go-ahead for that specific task. This entry covers Tasks 1
+("Fork baseline") and 2 ("Spec conformance gap analysis") only, explicitly authorized.
+
+Moved both headings to "Done / retired tasks" with condensed pointers to
+`FORK-BASELINE.md`/`SPEC-GAP-ANALYSIS.md` -- Task 1's entry explicitly carries forward
+the still-open live-chain-run gap rather than letting it disappear by being marked
+"done." Updated the Operating notes' web-access bullet to past tense (both external
+spec files are committed) and folded in the rule-6-scoping note from this file's own
+2026-12-07 entry above.
+
+Also raised in conversation, not yet acted on: whether the hand-written `site-actions.js`/
+`page.js` per site should eventually be generated from a contract's own compiled
+`contract-info.json` circuit metadata, rather than hand-coded per contract -- the real
+path toward "swap the industry out" genericity the human named as the project's main
+super-goal. Flagged as a live design thread, likely its own future BACKLOG task, not
+decided yet. Tasks 4/5/6/8 (identity adapter, descriptor, runtime, demo) still awaiting
+their own explicit go-ahead before any further BACKLOG.md edits.
+
+### 2026-12-07 — Same conversation, continued: three diagrams + the generator task queued
+
+Human asked for diagrams explaining the agentic layer and, loving the contract-
+introspection generator idea from the entry above, asked for it to become a real,
+explicitly-scoped BACKLOG task, queued early, thoroughly documented.
+
+- Added three diagrams to `graphs-diagrams/` (continuing that directory's existing
+  numbering/style, plain inline-SVG HTML, no new convention invented):
+  `07-agentic-two-networks.html` (answers "do both networks just handle proofs?" --
+  no: vendor produces a new commitment, auditor verifies an existing one, both via the
+  same signing path), `08-agentic-request-flow.html` (one submit_task call traced
+  layer by layer -- the actual point being the LLM never signs anything and only ever
+  reports a tool's literal JSON receipt), `09-contract-aware-generator-proposed.html`
+  (the new generator design itself, status explicitly marked "proposed, not built").
+- Added "Contract-aware site-actions generator" as a new BACKLOG.md task, placed first
+  in the active list (human said "somewhat early," so: first, ahead of debug lockdown).
+  Four required guardrails written into the task itself, not left implicit: (1)
+  human-maintained allowlist, opt-in only, no circuit included by default; (2)
+  human-assigned effect (read/write/irreversible) + description per circuit, never
+  inferred; (3) identity/signature-shaped arguments stripped from the model-facing
+  schema automatically, always; (4) any irreversible circuit needs a paired read-only
+  eligibility check or it doesn't ship. Explicitly, repeatedly NOT a runtime
+  `call_any_circuit(name, args)` tool -- build-time generation of static, human-reviewed
+  files only, same posture as `build_network.mjs` already has.
+  Validation plan: run it against `pipeline2-out`'s own `contract-info.json` and diff
+  against the hand-written vendor/auditor `site-actions.js` as ground truth, since we
+  already know what the "right" answer looks like for that one contract.
+- `SPEC-GAP-ANALYSIS.md` got a dated addendum (not an edit to its original text) cross-
+  linking this task and recording that §3's "two agents, one network" sketch was
+  superseded by what was actually built (two single-agent networks) and that the Otari
+  default is confirmed-in-practice, not yet an explicit human sign-off.
+
+Not yet done: the generator itself (task is queued, not started). Tasks 4/5/6/8 in
+BACKLOG.md still haven't had their own go-ahead conversation.

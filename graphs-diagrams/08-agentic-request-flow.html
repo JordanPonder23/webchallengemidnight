@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where the trust actually comes from</title>
+<style>
+  :root { --bg:#ffffff; --fg:#1a1a1a; --muted:#6b7280; --surface:#f3f4f6; --accent:#b45309; --bad:#b91c1c; --good:#15803d; --accent2:#1d4ed8; }
+  :root:not([data-theme="light"]) { @media (prefers-color-scheme: dark) {
+    --bg:#15181c; --fg:#e8e8e8; --muted:#9aa1ab; --surface:#20242a; --accent:#f59e0b; --bad:#f87171; --good:#4ade80; --accent2:#60a5fa; } }
+  :root[data-theme="dark"] { --bg:#15181c; --fg:#e8e8e8; --muted:#9aa1ab; --surface:#20242a; --accent:#f59e0b; --bad:#f87171; --good:#4ade80; --accent2:#60a5fa; }
+  html, body { background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; margin:0; padding:0; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  p.lede { color: var(--muted); font-size: 0.95rem; margin-top: 0; max-width: 920px; line-height: 1.5; }
+  figure { margin: 36px 0; padding: 0; }
+  figure svg { width: 100%; height: auto; display: block; color: var(--fg); }
+  figcaption { margin-top: 10px; font-size: 0.88rem; color: var(--muted); line-height: 1.5; max-width: 920px; }
+  .box-fill { fill: var(--surface); }
+  .box-stroke { fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .box-stroke-good { fill: none; stroke: var(--good); stroke-width: 1.5; }
+  .box-stroke-blue { fill: none; stroke: var(--accent2); stroke-width: 1.5; }
+  .box-stroke-amber { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 5; }
+  text { font-size: 12.5px; }
+  .label { font-size: 11.5px; fill: var(--muted); }
+  .label-good { font-size: 11.5px; fill: var(--good); }
+  .label-blue { font-size: 11.5px; fill: var(--accent2); }
+  .label-amber { font-size: 11.5px; fill: var(--accent); }
+  .title-text { font-weight: 600; }
+  .note { font-size: 11px; fill: var(--muted); }
+  h2.fig-title { font-size: 1rem; margin: 0 0 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>One concrete request, start to end: "submit this task report"</h1>
+  <p class="lede">
+    Traces a single <code>website_submit_task</code> call through every layer, to make
+    one thing visible: the LLM is the interface, not the authority. It never signs
+    anything, never sees a seed or private key, and is contractually forbidden
+    (by its own system prompt) from reporting anything except what a tool
+    literally returned.
+  </p>
+
+  <figure>
+    <h2 class="fig-title">submit_task, layer by layer</h2>
+    <svg viewBox="0 0 1080 760" role="img"
+         aria-label="A visitor types a chat message. The LLM front agent decides to call website_submit_task with specific arguments. The runtime's confirmation dialog shows the visitor the exact call and asks them to confirm, since the action is irreversible. Only after the visitor confirms does execute() run: site-actions.js calls page.js's VendorPage.submitTask, which calls signing-browser.js to derive a keypair from a chosen known wallet and sign the payload, entirely in the browser. The signed payload is sent to vendor-console's server, which proxies it unread to api-server, which calls the real Compact circuit; the proof-server generates the real zero-knowledge proof and the chain settles the write. The result flows back up as a plain JSON receipt, which the LLM reports verbatim without embellishing.">
+      <defs>
+        <marker id="rf1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+        </marker>
+      </defs>
+
+      <rect class="box-fill box-stroke" x="20" y="20" width="1040" height="50" rx="6"/>
+      <text class="title-text" x="540" y="50" text-anchor="middle">Visitor types: "submit a COMPLETED report for segment seg-A7 as vendor, report hash sha256-abc123"</text>
+
+      <rect class="box-fill box-stroke-blue" x="20" y="100" width="1040" height="60" rx="6"/>
+      <text class="title-text label-blue" x="540" y="124" text-anchor="middle">LLM (front agent) — decides to call website_submit_task(party, taskId, segmentId, status, reportHash, measurements, timestamp)</text>
+      <text class="note" x="540" y="144" text-anchor="middle">has no authority of its own — this is a tool-call proposal, not an action yet</text>
+
+      <rect class="box-fill box-stroke-amber" x="20" y="190" width="1040" height="60" rx="6"/>
+      <text class="title-text label-amber" x="540" y="214" text-anchor="middle">Runtime confirmation dialog — "irreversible" effect, so it opens automatically</text>
+      <text class="note" x="540" y="234" text-anchor="middle">shows the visitor the exact call + arguments; nothing below this line runs until the visitor presses confirm</text>
+
+      <rect class="box-fill box-stroke" x="20" y="280" width="250" height="60" rx="6"/>
+      <text class="title-text" x="145" y="304" text-anchor="middle">site-actions.js</text>
+      <text class="note" x="145" y="322" text-anchor="middle">execute() → VendorPage.submitTask</text>
+
+      <rect class="box-fill box-stroke" x="300" y="280" width="250" height="60" rx="6"/>
+      <text class="title-text" x="425" y="304" text-anchor="middle">page.js</text>
+      <text class="note" x="425" y="322" text-anchor="middle">same function app.js's own form calls</text>
+
+      <rect class="box-fill box-stroke-good" x="580" y="280" width="250" height="60" rx="6"/>
+      <text class="title-text" x="705" y="300" text-anchor="middle">signing-browser.js</text>
+      <text class="label-good" x="705" y="318" text-anchor="middle">derives keypair + signs — in-browser only</text>
+      <text class="note" x="705" y="334" text-anchor="middle">seed never leaves the tab</text>
+
+      <rect x="20" y="370" width="810" height="40" rx="6" fill="none" stroke="var(--good)" stroke-width="1.5" stroke-dasharray="3 3"/>
+      <text class="label-good" x="425" y="394" text-anchor="middle">everything above this line runs in the visitor's own browser tab — no server ever touches a key</text>
+
+      <rect class="box-fill box-stroke" x="20" y="440" width="250" height="60" rx="6"/>
+      <text class="title-text" x="145" y="464" text-anchor="middle">vendor-console server</text>
+      <text class="note" x="145" y="482" text-anchor="middle">proxies the signed body unread</text>
+
+      <rect class="box-fill box-stroke" x="300" y="440" width="250" height="60" rx="6"/>
+      <text class="title-text" x="425" y="464" text-anchor="middle">api-server</text>
+      <text class="note" x="425" y="482" text-anchor="middle">calls the real submitTask circuit</text>
+
+      <rect class="box-fill box-stroke" x="580" y="440" width="250" height="60" rx="6"/>
+      <text class="title-text" x="705" y="460" text-anchor="middle">proof-server + chain</text>
+      <text class="note" x="705" y="478" text-anchor="middle">real ZK proof generated; real commitment written</text>
+
+      <rect class="box-fill box-stroke-blue" x="20" y="540" width="1040" height="60" rx="6"/>
+      <text class="title-text label-blue" x="540" y="564" text-anchor="middle">Receipt flows back: {ok, taskId, settlementState, signer:{party,keyId}, record}</text>
+      <text class="note" x="540" y="584" text-anchor="middle">plain JSON — not a generated sentence</text>
+
+      <rect x="20" y="620" width="1040" height="90" rx="8" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="6 5"/>
+      <text class="label-amber" font-weight="600" x="40" y="644">The actual trust boundary</text>
+      <text class="label-amber" font-size="11.5" x="40" y="664">The LLM reports the receipt's fields verbatim ("status: succeeded, result.ok: true/false") — its own system prompt forbids</text>
+      <text class="label-amber" font-size="11.5" x="40" y="680">inventing a value a tool result doesn't contain. If a fact isn't in a tool result, the required answer is "I don't know," not a guess.</text>
+      <text class="label-amber" font-size="11.5" x="40" y="696">This is why the chatbot framing is safe here: the chat is the interface; the cryptographic/circuit layer is the only source of truth.</text>
+
+      <line x1="540" y1="70" x2="540" y2="98" class="box-stroke" marker-end="url(#rf1)"/>
+      <line x1="540" y1="160" x2="540" y2="188" class="box-stroke" marker-end="url(#rf1)"/>
+      <line x1="540" y1="250" x2="540" y2="278" class="box-stroke-amber" marker-end="url(#rf1)"/>
+      <line x1="270" y1="310" x2="298" y2="310" class="box-stroke" marker-end="url(#rf1)"/>
+      <line x1="550" y1="310" x2="578" y2="310" class="box-stroke" marker-end="url(#rf1)"/>
+      <line x1="145" y1="410" x2="145" y2="438" class="box-stroke" marker-end="url(#rf1)"/>
+      <line x1="270" y1="470" x2="298" y2="470" class="box-stroke" marker-end="url(#rf1)"/>
+      <line x1="550" y1="470" x2="578" y2="470" class="box-stroke" marker-end="url(#rf1)"/>
+      <line x1="705" y1="500" x2="540" y2="538" class="box-stroke" marker-end="url(#rf1)"/>
+      <line x1="540" y1="600" x2="540" y2="618" class="box-stroke" marker-end="url(#rf1)"/>
+    </svg>
+    <figcaption>
+      <strong>What this shows:</strong> the same flow runs whether a human clicks the
+      form's submit button or the agent calls the tool — they share every layer below
+      the confirmation dialog. The only thing that changes is who initiates the call;
+      the signing, the proof, and the chain write are identical either way.
+    </figcaption>
+  </figure>
+</main>
+</body>
+</html>

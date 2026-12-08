@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two agent networks: who proves what</title>
+<style>
+  :root { --bg:#ffffff; --fg:#1a1a1a; --muted:#6b7280; --surface:#f3f4f6; --accent:#b45309; --bad:#b91c1c; --good:#15803d; --accent2:#1d4ed8; }
+  :root:not([data-theme="light"]) { @media (prefers-color-scheme: dark) {
+    --bg:#15181c; --fg:#e8e8e8; --muted:#9aa1ab; --surface:#20242a; --accent:#f59e0b; --bad:#f87171; --good:#4ade80; --accent2:#60a5fa; } }
+  :root[data-theme="dark"] { --bg:#15181c; --fg:#e8e8e8; --muted:#9aa1ab; --surface:#20242a; --accent:#f59e0b; --bad:#f87171; --good:#4ade80; --accent2:#60a5fa; }
+  html, body { background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; margin:0; padding:0; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  p.lede { color: var(--muted); font-size: 0.95rem; margin-top: 0; max-width: 920px; line-height: 1.5; }
+  figure { margin: 36px 0; padding: 0; }
+  figure svg { width: 100%; height: auto; display: block; color: var(--fg); }
+  figcaption { margin-top: 10px; font-size: 0.88rem; color: var(--muted); line-height: 1.5; max-width: 920px; }
+  .box-fill { fill: var(--surface); }
+  .box-stroke { fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .box-stroke-good { fill: none; stroke: var(--good); stroke-width: 1.5; }
+  .box-stroke-blue { fill: none; stroke: var(--accent2); stroke-width: 1.5; }
+  .box-stroke-bad { fill: none; stroke: var(--bad); stroke-width: 1.5; stroke-dasharray: 6 5; }
+  text { font-size: 12.5px; }
+  .label { font-size: 11.5px; fill: var(--muted); }
+  .label-good { font-size: 11.5px; fill: var(--good); }
+  .label-blue { font-size: 11.5px; fill: var(--accent2); }
+  .label-bad { font-size: 11.5px; fill: var(--bad); }
+  .title-text { font-weight: 600; }
+  .note { font-size: 11px; fill: var(--muted); }
+  h2.fig-title { font-size: 1rem; margin: 0 0 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Two agent networks: who proves what</h1>
+  <p class="lede">
+    Written 2026-12-07 to answer directly: the two agent networks aren't "handling
+    proofs" in some generic sense — one <strong>produces</strong> a new on-chain
+    proof (a write), the other <strong>consumes/verifies</strong> an existing one
+    (a read). Both sides authenticate the exact same way: the same Jubjub keypair,
+    the same Schnorr signature, the same browser-side <code>signing-browser.js</code>
+    — there is no separate "agent auth" and no separate "auditor auth" mechanism,
+    just two different things a signed call is allowed to do once it's verified.
+  </p>
+
+  <figure>
+    <h2 class="fig-title">pipeline_vendor_assistant vs. pipeline_auditor_assistant</h2>
+    <svg viewBox="0 0 1080 560" role="img"
+         aria-label="Two separate single-agent networks, one per real page. pipeline_vendor_assistant on vendor-console has four tools -- get_vendor_console_state (read), check_task_eligibility (read), submit_task (irreversible, produces a new signed commitment on-chain), check_task_status (read). pipeline_auditor_assistant on auditor-gui has three tools -- get_auditor_console_state (read), compare_record (read, consumes an existing commitment by recomputing and comparing it, gated by the auditor's own signed proof of role), list_records (read). Both route through the same browser-side Jubjub/Schnorr signing path to the same real chain -- no separate identity mechanism for agents or auditors.">
+      <defs>
+        <marker id="tn1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+        </marker>
+      </defs>
+
+      <!-- Vendor column -->
+      <rect class="box-fill box-stroke-blue" x="20" y="20" width="460" height="40" rx="6"/>
+      <text class="title-text label-blue" x="250" y="46" text-anchor="middle">pipeline_vendor_assistant — on vendor-console</text>
+
+      <rect class="box-fill box-stroke" x="20" y="80" width="460" height="54" rx="6"/>
+      <text class="title-text" x="250" y="101" text-anchor="middle">get_vendor_console_state — read</text>
+      <text class="note" x="250" y="119" text-anchor="middle">which contractor identities exist, chain connected?</text>
+
+      <rect class="box-fill box-stroke" x="20" y="150" width="460" height="54" rx="6"/>
+      <text class="title-text" x="250" y="171" text-anchor="middle">check_task_eligibility — read</text>
+      <text class="note" x="250" y="189" text-anchor="middle">pre-check before the irreversible call below</text>
+
+      <rect class="box-fill box-stroke-good" x="20" y="220" width="460" height="64" rx="6"/>
+      <text class="title-text" x="250" y="243" text-anchor="middle">submit_task — irreversible</text>
+      <text class="label-good" x="250" y="261" text-anchor="middle">PRODUCES a new signed on-chain commitment</text>
+      <text class="note" x="250" y="277" text-anchor="middle">confirmation dialog required; ~20–30s to settle</text>
+
+      <rect class="box-fill box-stroke" x="20" y="300" width="460" height="54" rx="6"/>
+      <text class="title-text" x="250" y="321" text-anchor="middle">check_task_status — read</text>
+      <text class="note" x="250" y="339" text-anchor="middle">has a submitted task settled yet?</text>
+
+      <!-- Auditor column -->
+      <rect class="box-fill box-stroke-blue" x="600" y="20" width="460" height="40" rx="6"/>
+      <text class="title-text label-blue" x="830" y="46" text-anchor="middle">pipeline_auditor_assistant — on auditor-gui</text>
+
+      <rect class="box-fill box-stroke" x="600" y="80" width="460" height="54" rx="6"/>
+      <text class="title-text" x="830" y="101" text-anchor="middle">get_auditor_console_state — read</text>
+      <text class="note" x="830" y="119" text-anchor="middle">which auditor identities exist, chain connected?</text>
+
+      <rect class="box-fill box-stroke-good" x="600" y="150" width="460" height="74" rx="6"/>
+      <text class="title-text" x="830" y="173" text-anchor="middle">compare_record — read</text>
+      <text class="label-good" x="830" y="191" text-anchor="middle">CONSUMES/verifies an existing commitment</text>
+      <text class="note" x="830" y="207" text-anchor="middle">recompute commit(value,salt), compare to on-chain — MATCH/MISMATCH</text>
+      <text class="note" x="830" y="220" text-anchor="middle">still needs a real signed proof of Role.AUDITOR to run at all</text>
+
+      <rect class="box-fill box-stroke" x="600" y="240" width="460" height="54" rx="6"/>
+      <text class="title-text" x="830" y="261" text-anchor="middle">list_records — read</text>
+      <text class="note" x="830" y="279" text-anchor="middle">every recordId on file, same proof-of-role gate</text>
+
+      <!-- Shared identity rail -->
+      <rect x="20" y="400" width="1040" height="120" rx="8" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="4 4" opacity="0.7"/>
+      <text class="title-text" x="540" y="426" text-anchor="middle">One shared identity/signing path — not two</text>
+      <text x="540" y="448" text-anchor="middle">Jubjub keypair derived client-side → Schnorr-signed payload → signing-browser.js → real API call → real chain call (ZK proof generated by proof-server either way)</text>
+      <text class="note" x="540" y="468" text-anchor="middle">The agent picks a known wallet "party" the same way a human picks one from the dropdown — never a typed seed or key.</text>
+      <text class="note" x="540" y="486" text-anchor="middle">The LLM only ever sees the tool's returned JSON receipt — it never signs anything and never holds a key.</text>
+
+      <line x1="250" y1="364" x2="400" y2="400" class="box-stroke" marker-end="url(#tn1)"/>
+      <line x1="830" y1="304" x2="680" y2="400" class="box-stroke" marker-end="url(#tn1)"/>
+    </svg>
+    <figcaption>
+      <strong>What this shows:</strong> "both networks" means two separate, single-agent
+      agentic-web networks, one mounted per real page — not two halves of one shared
+      network. The vendor side's only state-changing tool writes a brand-new
+      commitment; every tool on the auditor side is a read, even though
+      <code>compare_record</code>/<code>list_records</code> still require a real
+      signed on-chain proof of <code>Role.AUDITOR</code> to execute — a signature
+      gates the read without the read itself changing anything on-chain.
+    </figcaption>
+  </figure>
+</main>
+</body>
+</html>

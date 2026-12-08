@@ -305,3 +305,34 @@ BACKLOG already notes.
    interop, or rely on the capability existing without demonstrating it live.
 3. **§3's two-agent network design** — this doc's recommendation, not yet a human
    checkpoint per the skill's own required workflow step.
+
+---
+
+## Addendum, 2026-12-07 (second session — live design conversation, not a correction)
+
+§3 is superseded by what was actually built, not by a correction: each real page got
+its own **single-agent** network (`pipeline_vendor_assistant` on vendor-console,
+`pipeline_auditor_assistant` on auditor-gui) rather than one two-agent network — matches
+the skill's own "one front agent per site" default more directly than this doc's
+original sketch. Decision 3 above is resolved by this; decision 1 (Otari) was also
+resolved during implementation (used as the default router in both manifests) but
+should be treated as confirmed-in-practice, not a deliberate human sign-off, until the
+human explicitly says otherwise. Decision 2 (peer-site stub) is still open — not built.
+
+**New design thread, likely bigger than anything above:** a live conversation about
+making the business layer (not just the scaffold layer, §2 already covered that)
+industry-agnostic — swap the Compact contract, keep the agent runtime. Full design is
+`graphs-diagrams/09-contract-aware-generator-proposed.html`, now a real BACKLOG task
+("Contract-aware site-actions generator"), queued early per explicit human direction.
+Summary for anyone reading just this file: a build-time generator reads a compiled
+contract's own `contract-info.json` (every circuit's name + typed arguments — already
+machine-readable today) and produces a *draft* `site-actions.js`/manifest, instead of a
+human hand-writing one per contract from scratch. The explicit, non-negotiable
+constraint carried over from this session's own `site-actions.js` work: this is a
+build-time codegen step with four required guardrails (allowlist, human-assigned
+effect/description, automatic stripping of identity/signature arguments, a mandatory
+paired read-only check for anything irreversible) — never a runtime
+`call_any_circuit(name, args)` dispatcher. If this gets built, it would retroactively
+become the "right" way Phase 3 (§4 above) should have been done — but the hand-written
+`vendor-console`/`auditor-gui` pair stays as the validation fixture (a contract whose
+correct answer is already known), not something to throw away.

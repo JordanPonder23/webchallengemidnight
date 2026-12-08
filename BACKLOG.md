@@ -7,12 +7,12 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ## Operating notes (for the human, not the agent)
 
-- **The agent cannot fetch the web** (WebSearch/WebFetch are denied at the tool layer). Anything
-  external the agent needs — the Open Agentic Web minimum viable spec, the challenge requirements —
-  must be **committed into this repo by hand** before the run. Do this first:
-  1. Copy the challenge GitHub repo's minimum-viable-spec into `AGENTIC-WEB-SPEC.md` (repo root).
-  2. Copy the challenge requirements ("What to Build" / "What to Submit") into `CHALLENGE-REQS.md`.
-  Until both files exist, Task 2 is tagged `[BLOCKED]` — untag it when they're committed.
+- **The autonomous overnight-loop agent cannot fetch the web** (WebSearch/WebFetch are denied at
+  its tool layer — this does NOT necessarily hold for an interactive session with the human live,
+  which may have working WebFetch/WebSearch; see NOTES.md's Agent Log, 2026-12-07, for the one time
+  this distinction mattered). `AGENTIC-WEB-SPEC.md` and `CHALLENGE-REQS.md` are **committed**
+  (2026-12-07) — `SPEC-UPSTREAM-VERBATIM.md` is also committed (the real upstream spec text,
+  fetched directly; `AGENTIC-WEB-SPEC.md` is a paraphrase — trust the verbatim file if they disagree).
 - Loop config for this fork (edit before first run): `BASE_REPO`, `WORKTREE_ROOT`, and
   `STACK_COMPOSE_FILE` must point at THIS repo's directories, not the original POC's. The loop prompt
   hardcodes "pipeline-integrity PoC" wording — harmless, but updating it to mention this fork is nicer.
@@ -28,55 +28,68 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ---
 
-## Task: Fork baseline — verify everything builds and passes before any new work
+## Task: Contract-aware site-actions generator — scoped, build-time only
 
-Ground rules: this is the first task on a fresh clone of the original POC into a new project
-directory. Nothing has been changed yet — do NOT refactor anything in this task. You are only
-establishing that the fork is green so that every later night's diffs are attributable.
+Added 2026-12-07 from a live design conversation (not yet executed — queue this early,
+per explicit human direction, but it is not blocked on anything and can start any
+night). See `graphs-diagrams/07-agentic-two-networks.html`,
+`08-agentic-request-flow.html`, and `09-contract-aware-generator-proposed.html` for the
+visual version of everything below; the third one is the actual design doc for this task.
 
-Cold-start everything: bring up the Midnight stack (podman compose, node :9944, indexer :8088,
-proof-server :6300), run `npm install --legacy-peer-deps` in `pipeline-audit-contract/` (monorepo
-root — npm does NOT live at repo root), start api-server :3000, auditor-gui :3100,
-vendor-console :3200 yourself; do not trust inherited processes. Deploy the contract fresh.
+**The goal this serves:** today, `vendor-console/public/{page.js,site-actions.js}` and
+`auditor-gui/public/{page.js,site-actions.js}` are hand-written against this one
+contract's specific shape (`taskId`, `segmentId`, `CONTRACTOR`/`AUDITOR`, the exact
+`/api/tasks` and `/api/audit/*` routes). Swap the Compact contract for a different
+industry entirely and someone has to hand-write a new pair from scratch. Every compiled
+contract already emits `contract-info.json` — every circuit's name and typed arguments,
+machine-readable, today, no new compiler work needed. The ask: a build-time generator
+that reads that file and produces a *draft* `site-actions.js` + manifest, so swapping
+industries becomes "point the generator at a new contract and review its draft," not
+"hand-write the adapter again."
 
-Then run the existing test suite (`npm test` in pipeline-audit-contract/). Known environmental
-flakiness: the local indexer sometimes crash-loops on a SQLite pool-exhaustion bug under load — that
-is an infra issue with a known fix (restart the indexer, or wipe its container-local data to force
-resync), not a code regression. Distinguish carefully and record which failures you saw.
+**The explicit constraint, stated up front because it's the whole risk of this task:**
+this must never become "the agent can call any circuit with any arguments." That would
+throw away the one thing that makes the hand-written tools safe today — access-gated,
+pre-checked, human-reviewed writes. Four guardrails, all required, none optional:
 
-Done condition: a `FORK-BASELINE.md` at repo root containing: exact commands run, test results
-(176-check lifecycle regression expected), the one end-to-end flow you proved works (deploy →
-addContractor → submitTask → disclose), any flakiness encountered and how resolved, and the exact
-versions in play (compactc pin, node, stack containers). One local commit: "baseline verified".
+1. **Allowlist, opt-in only.** A human-maintained config names which circuit(s) are even
+   eligible to become a tool. Nothing is included by default. Identity/admin circuits
+   (`bootstrapAdmin`, `onboardUser`, `setIdentityStatus`, anything role-management-shaped)
+   are never auto-included — a human has to deliberately opt one in.
+2. **Human-supplied effect + description per circuit, never inferred.** `read` / `write`
+   / `irreversible` is assigned by a person, not guessed from the circuit's argument
+   shape. A write circuit must never silently end up classified `read` because an
+   inference heuristic got it wrong.
+3. **Identity/signature arguments stripped automatically, always.** Any argument that
+   looks like `pubKeyX`/`pubKeyY`/`sigRx`/`sigRy`/`sigS`/`nonce` (or matches the existing
+   signed-call shape) is removed from the model-facing JSON Schema unconditionally and
+   routed through the existing identity/signing boundary (`page.js` resolving a known
+   wallet `party`) — never exposed as a literal tool argument, exactly like
+   `submit_task`/`compare_record` already do by hand.
+4. **Irreversible needs a paired read-only check, or it doesn't ship.** Mirrors
+   `check_task_eligibility` today — the generator should look for (or require a human to
+   name) a corresponding read-only circuit/query and wire it as the pre-check; an
+   irreversible tool with no pre-check is rejected, not generated anyway.
 
-## Task: Spec conformance gap analysis — map required deliverables against what exists
+**Build-time only — the one rule that makes the other four meaningful.** The generator
+runs once per contract, like `agentify-website-skill/scripts/build_network.mjs`, and
+emits static, versioned files a human reviews before they're wired into `agentTools`.
+There is no `website_call_circuit(name, args)` dynamic-dispatch tool, ever, at any point
+in this design — the live agent only ever sees the finite, named tools that existed at
+build time, same as today's hand-written ones. If a future idea reintroduces a generic
+circuit-calling tool, that is a regression of this task's whole point, not an extension
+of it.
 
-[BLOCKED until `AGENTIC-WEB-SPEC.md` and `CHALLENGE-REQS.md` are committed to the repo root — do not
-untag before then. If untagged and the files are missing, write in NOTES.md that you skipped for
-this reason and stop.]
+**Validation plan:** run the generator against `pipeline2-out`'s own `contract-info.json`
+and compare its draft output to the existing, trusted, hand-written
+`vendor-console`/`auditor-gui` `site-actions.js` as ground truth — a contract we already
+have a known-correct answer for is the right first test, before trying it on anything new.
 
-Read `AGENTIC-WEB-SPEC.md` (the minimum viable specification for a worldwide open agentic web) and
-`CHALLENGE-REQS.md` first. Read `PROJECT-SUMMARY-FOR-FORK.md` for the current-state architecture.
-
-Produce `SPEC-GAP-ANALYSIS.md` at repo root, structured as a conformance checklist. For EVERY
-requirement in the spec (expected: a publicly accessible conforming `.json` file describing the
-agent network and its capabilities; a `runtime` file that runs the agent network in the browser; an
-interface allowing users OR agents to interact with the network; optional LLM/key configuration;
-agent-network interoperation with the site and optionally with other agentic sites) map:
-
-1. What the spec requires, quoted precisely.
-2. What already exists in this codebase that satisfies or partially satisfies it (cite file paths —
-   e.g. the vendor-console/auditor-gui browser-side WASM signing via import maps is directly relevant
-   to the runtime requirement; the audit surface routes to agent interaction).
-3. The gap, and the smallest honest change that closes it.
-4. A recommended build order for the remaining tasks in this BACKLOG (you may propose reordering
-   or rewording later tasks; propose, don't execute).
-
-Be skeptical of your own mapping: if a spec term is ambiguous, record BOTH readings in the analysis
-rather than picking one silently. Do not write any implementation code in this task.
-
-Done condition: SPEC-GAP-ANALYSIS.md committed, every spec requirement accounted for, a proposed
-execution order the human can approve by untagging subsequent tasks.
+Done condition: generator committed, its four guardrails each covered by a test that
+proves the guardrail actually holds (e.g., a circuit not on the allowlist never appears
+in output; an identity-shaped argument never appears in a generated `inputSchema`), the
+validation-plan comparison run and its differences from the hand-written version written
+up (not silently reconciled), NOTES.md records what it is and isn't safe to do with it.
 
 ## Task: Debug endpoint lockdown — gate /api/debug/* behind a disabled-by-default flag
 
@@ -211,4 +224,17 @@ committed.
 
 ## Done / retired tasks
 
-(none yet — after each night, move completed task headings here or delete them, per the loop ritual)
+- **Fork baseline** — done 2026-12-07, see `FORK-BASELINE.md`. Stack cold-started, `npm install`
+  clean, both new agent networks (below) build and validate clean. One real gap carried forward,
+  not silently dropped: the live on-chain proof (deploy → addContractor → submitTask → disclose, or
+  now its agent-tool equivalent) was never completed end-to-end this session — blocked by the
+  documented local-devnet indexer crash loop, caught directly (`midnight-indexer` exited code 1
+  right after a restart). **Residual follow-up, not yet a task of its own:** once the stack holds
+  steady, run `node scripts/seed-demo.mjs` then `node tests/agentic-web-vendor-e2e.mjs` and
+  `node tests/agentic-web-auditor-e2e.mjs` to close this out for real.
+- **Spec conformance gap analysis** — done 2026-12-07, see `SPEC-GAP-ANALYSIS.md`. Finding that
+  reshaped everything below it: the challenge spec's own repo ships a reusable reference toolchain
+  (`pipeline-audit-contract/agentify-website-skill/`, vendored verbatim) for the "agentify a
+  website" scope option — so Tasks 4/5/6 below shrink from "build a generator/runtime from
+  scratch" to "wrap this project's real signed actions using that toolchain," already substantially
+  done. See the task headings below and `SPEC-GAP-ANALYSIS.md` §4 for the revised shape.
