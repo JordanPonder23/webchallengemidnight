@@ -84,6 +84,15 @@ function freshCommitQueueDbPath() {
 // "Task 1: three-party wallets"), and all three pointed at the SAME
 // addressFile so only the first (admin, which deploys) writes it and the
 // other two reconnect to that same contract instead of deploying their own.
+// `debugMode` (default true): every existing live suite that uses this
+// helper reads /api/debug/* routes (circuit-calls, content-store history,
+// reconciliation, the tamper primitive, ...), so the default keeps them
+// all working unmodified post-lockdown. tests/debug-lockdown.mjs is the one
+// caller that passes `debugMode: false` deliberately, to prove the gate
+// 404s every /api/debug/* route when the flag is genuinely unset -- it
+// explicitly deletes DEBUG_MODE from the child's env rather than setting
+// '0', so that negative case matches the real deployed posture exactly
+// (unset, not "set to a falsy string").
 export async function spawnFreshServer({
     port,
     readyTimeoutMs = 120_000,
@@ -93,6 +102,7 @@ export async function spawnFreshServer({
     redeploy = true,
     contentStoreDbPath: contentStoreDbPathOverride,
     commitQueueDbPath: commitQueueDbPathOverride,
+    debugMode = true,
 } = {}) {
     const addressFile = addressFileOverride || freshAddressFilePath();
     const contentStoreDbPath = contentStoreDbPathOverride || freshContentStoreDbPath();
@@ -112,6 +122,11 @@ export async function spawnFreshServer({
     };
     if (walletSeed) env.WALLET_SEED = walletSeed;
     if (dbName) env.MIDNIGHT_DB_NAME = dbName;
+    if (debugMode) {
+        env.DEBUG_MODE = '1';
+    } else {
+        delete env.DEBUG_MODE;
+    }
 
     const proc = spawn('node', ['server.js'], { cwd: API_SERVER_DIR, env });
 

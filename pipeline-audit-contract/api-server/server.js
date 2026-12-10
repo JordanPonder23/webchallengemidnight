@@ -29,6 +29,23 @@ app.use((req, res, next) => {
     next();
 });
 
+// Debug-endpoint lockdown (pre-deployment security task, fork summary §6.2):
+// every /api/debug/* route -- including the tamper primitive -- is dev-only
+// and gated behind DEBUG_MODE=1 (default OFF). Registered here, before any
+// route is defined below, so it runs first regardless of where a given
+// /api/debug/* handler is registered later in this file. Off means a bare
+// 404, not 403 -- a prober can't even tell the surface exists. Never
+// delete the routes or the tamper primitive themselves: the tamper-
+// detection demo and the regression suite (tests/debug-lockdown.mjs,
+// tests/regression.mjs) both depend on them when DEBUG_MODE=1. See
+// NOTES.md for the exact env var and deployed-posture guidance.
+app.use('/api/debug', (req, res, next) => {
+    if (process.env.DEBUG_MODE !== '1') {
+        return res.status(404).end();
+    }
+    next();
+});
+
 // Helpers
 function stringToBytes32(str) {
     const buf = Buffer.from(str, 'utf8');
@@ -1737,6 +1754,7 @@ async function start() {
         console.log(`   POST /api/onboarding/propose to propose a new user (HR-signed); POST /api/onboarding/approve to grant it (ADMIN-signed)`);
         console.log(`   All identity-bearing endpoints require a Schnorr-over-Jubjub signature --`);
         console.log(`   see api-server/signing.js and NOTES.md ("Task 1: signature scheme").`);
+        console.log(`   DEBUG_MODE=${process.env.DEBUG_MODE === '1' ? '1 -- /api/debug/* routes ENABLED (dev/demo only)' : 'unset -- /api/debug/* routes 404 (deployed-safe default)'}`);
         if (midnightClient.contractAddress) {
             console.log(`   🔗 Using contract: ${midnightClient.contractAddress}`);
         } else {

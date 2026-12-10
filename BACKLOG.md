@@ -28,23 +28,6 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ---
 
-## Task: Debug endpoint lockdown — gate /api/debug/* behind a disabled-by-default flag
-
-This is the pre-deployment security task from the fork summary (§6.2). It does not depend on the
-spec and can run any night.
-
-Modify api-server so every route under `/api/debug/` — including
-`POST /api/debug/content-store/:recordId/tamper`, which is a deliberate on-demand data-corruption
-primitive — is gated behind an environment variable (`DEBUG_MODE=1`), default OFF. When off, every
-debug route returns 404 (indistinguishable from nonexistent), not 403. Do not delete the routes or
-the tamper primitive itself: the tamper-detection demo depends on it, and reconciliation tests use it.
-
-Add a regression check: with DEBUG_MODE unset, assert every debug route 404s; with it set, assert the
-existing test flow that uses tamper still passes. Update NOTES.md with the exact env var name so the
-human can record demo footage locally with it on, deployed with it off.
-
-Done condition: tests green both modes, committed, NOTES.md documents the flag.
-
 ## Task: Agent identity adapter — agents get keys, roles, nonces like humans
 
 [BLOCKED until the spec gap analysis is merged and the human untags this — build order may change
@@ -190,3 +173,18 @@ committed.
   wire into `agentTools` unreviewed — see NOTES.md's 2026-12-10 entry for the full
   "safe/not safe" guidance. Not done: wiring any generated draft into a real site (out of
   scope — the task was the generator itself, scoped to stop at a reviewable draft).
+- **Debug endpoint lockdown** — done 2026-12-10, see NOTES.md's 2026-12-10 "debug endpoint
+  lockdown" entry. `/api/debug/*` (including the tamper primitive) now gated behind
+  `DEBUG_MODE=1` in `api-server/server.js`, default OFF, bare 404 (not 403) when off.
+  `tests/debug-lockdown.mjs` (new, wired into `run-all.mjs`): 19/19 green proving both
+  postures. `tests/regression.mjs` (the existing tamper/reconciliation flow, sections
+  47/47b) re-run standalone with the flag on: 176/0. **Real environmental blocker hit
+  and fixed, not a regression from this task:** the standalone node's own simulated
+  chain clock had drifted ~11.6 days from wall-clock time (`OutOfDustValidityWindow`
+  mempool rejections) after being left running across many sessions — `podman compose
+  down && up -d` on the whole `standalone.yml` stack (no host volumes, so a true
+  from-genesis reset) fixed it; the documented indexer-crash-loop trap was ALSO hit
+  separately this session (needed `stop`+`rm`, a bare `restart` wasn't enough). NOTES.md
+  recommends — but does not itself add — a fourth "known trap" entry for the clock-drift
+  failure mode; a human should fold that into this file's/NOTES.md §6's trap list on
+  review.

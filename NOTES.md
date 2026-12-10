@@ -363,3 +363,115 @@ Not yet done: actually wiring a reviewed, human-finished draft into either real 
 its draft," which is what's delivered). Tasks 4/5/6/8 in BACKLOG.md still haven't had
 their own go-ahead conversation; this task was the one explicitly pre-authorized to run
 without one.
+
+### 2026-12-10 — Overnight loop: debug endpoint lockdown (fork summary §6.2)
+
+Took the pre-authorized, not-blocked "Debug endpoint lockdown" task from BACKLOG.md.
+Same missing-`PROJECTCONTEXT.md` environment note as the generator task above (not a
+blocker, this file + README.md had everything needed).
+
+**The exact env var, for the human recording demo footage:** `DEBUG_MODE`. Unset (the
+default) → every `/api/debug/*` route 404s. Set to the literal string `1` → every
+`/api/debug/*` route, including the content-store tamper primitive, works exactly as
+before. **Record demo footage locally with `DEBUG_MODE=1` set; deploy with it unset.**
+Nothing else changes shape — the routes, their paths, their behavior, and the tamper
+primitive itself are all untouched; only reachability is gated.
+
+**Built:**
+- `pipeline-audit-contract/api-server/server.js`: one new `app.use('/api/debug', ...)`
+  middleware, registered immediately after the logging middleware (before any route,
+  including every existing `/api/debug/*` handler further down the file) — checks
+  `process.env.DEBUG_MODE === '1'`; if not, `res.status(404).end()` and never calls
+  `next()`. A bare 404, not 403 — matches the task brief's "indistinguishable from
+  nonexistent" requirement; a prober gets nothing that confirms the surface exists.
+  Also added one startup log line reporting the flag's state (ON — dev/demo only — or
+  unset — deployed-safe default) so a human eyeballing server logs can confirm posture
+  at a glance without hitting a route.
+- `pipeline-audit-contract/tests/lib/spawn-server.mjs`: `spawnFreshServer()` gained a
+  `debugMode` option, **defaulting to `true`**. Deliberate: nearly every existing live
+  suite that uses this helper (`regression.mjs`, `three-party.mjs`, `derived-cache.mjs`,
+  `shared-cache.mjs`, `seed-demo.mjs`, `queue-batch-test.mjs`, `mixed-load-test.mjs`,
+  `cost-model.mjs`, `scale-test.mjs`, the `measure-*.mjs` scripts) reads `/api/debug/*`
+  routes and would otherwise all need editing just to keep working post-lockdown. With
+  the default on, none of them needed to change. `debugMode: true` sets the spawned
+  child's `DEBUG_MODE=1`; `debugMode: false` **deletes** `DEBUG_MODE` from the child's
+  env rather than setting it to `'0'` — the negative case this task asks for is
+  literally "unset," not "set to a falsy string," and the gate in server.js only ever
+  checks for unset vs the literal `'1'`.
+- `pipeline-audit-contract/tests/debug-lockdown.mjs` (new): the regression check the
+  task brief asks for. Spawns a fresh disposable server with `debugMode: false` and
+  asserts all seven current `/api/debug/*` routes (the five GETs, `POST
+  /api/debug/reconciliation/run-now`, and `POST
+  /api/debug/content-store/:recordId/tamper`) return exactly 404. Then spawns a second
+  fresh server with `debugMode: true` and asserts the same seven routes are reachable
+  again (status !== 404 — the tamper route on a never-written recordId legitimately
+  500s, which is itself the proof the real handler ran rather than the gate; `GET
+  /api/debug/content-store/:recordId/history` returns `{ history: [] }` cleanly instead
+  since `getHistory` never throws on a missing recordId), plus a tighter 200-exact check
+  on the five read-only GETs. Deliberately does NOT re-prove the tamper/reconciliation
+  behavior itself — that's `regression.mjs`'s job (sections 47/47b) and duplicating it
+  here would just be slower, not more correct.
+- `pipeline-audit-contract/tests/run-all.mjs`: wired `runDebugLockdownSuite()` in right
+  after the main `regression.mjs` run (own disposable port, own two server spins) and
+  folded its pass/fail counts into the final tally.
+
+**Verified green, both postures, against a real local stack** (node :9944, indexer
+:8088, proof-server :6300 — no mocks):
+- `node tests/debug-lockdown.mjs` standalone: **19 passed, 0 failed** — every
+  `/api/debug/*` route 404s with `DEBUG_MODE` unset, and is reachable again with it set
+  to `1`.
+- The full `tests/regression.mjs` suite (the "existing test flow that uses tamper" the
+  task brief names — sections 47/47b are specifically the reconciliation-detects-tamper
+  flow) run standalone against a fresh disposable server with `debugMode: true` (the
+  `spawnFreshServer` default): **176 passed, 0 failed**, including both tamper sections.
+
+**A real environmental blocker hit and fixed along the way, logged here per this file's
+own "cold-start everything, don't trust inherited state" rule — NOT a code regression
+from this task's own changes:** the first regression run deploy-failed 3/3 times with
+a generic `"Transaction submission error"`, cascading into every later check also
+failing with `"Contract not deployed"`. Traced past the generic error (the server's own
+`mapCircuitError` drops the real `cause`) to `podman logs midnight-node`:
+
+```
+dust actions out of TTL range ctime=Timestamp(1795879452) tblock=Timestamp(1796879958) grace_period=Duration(10800)
+🚫 Rejected transaction ... from mempool: Transaction Error: Malformed(MalformedError::OutOfDustValidityWindow)
+```
+
+`tblock` (the node's own block timestamp) was ~11.6 days ahead of `ctime` (the wallet's
+real wall-clock request time) — far outside the 3-hour DUST validity grace period. Root
+cause: `midnight-node`/`midnight-proof-server` had both been `CREATED` 11 days ago per
+`podman ps` and never fully recreated across however many stop/restart cycles this
+worktree has seen (only `midnight-indexer` had been getting restarted/wiped per the
+documented crash-loop trap) — the standalone dev node's own simulated chain clock had
+drifted that whole 11 days ahead of real time. **Not the documented indexer-crash-loop
+trap** (that's a separate, also-real issue also hit this session — `midnight-indexer`
+was crash-looping every ~30s on `"pool timed out while waiting for an open connection"`,
+fixed the conventional documented way, `podman restart midnight-indexer` alone wasn't
+enough, had to `podman stop`+`rm` it so compose recreated it with a clean internal
+sqlite rather than reusing the exhausted one) — this is a second, previously
+undocumented environmental trap, specific to how long this standalone node/proof-server
+pair had been left running across sessions. **Fix:** `podman compose -f standalone.yml
+down` then `up -d` for the WHOLE stack (proof-server + indexer + node have no host
+volumes in `standalone.yml` — fully ephemeral, so this is a true from-genesis reset,
+safe to do), which re-anchors the chain's clock to real current time. The second
+regression run, against the freshly-reset stack, is the 176/0 result reported above.
+**Recommend adding this as a fourth known trap in NOTES.md §6/BACKLOG's operating
+notes** (not done here — that section says "known environmental traps, verified by
+prior sessions," and editing the authoritative list on the strength of one session's
+finding felt like it deserved a human look first, rather than silently folding it in):
+if `/api/deploy` (or any first on-chain write) fails with a generic `"Transaction
+submission error"`/`"Contract not deployed"` cascade, check `podman logs midnight-node`
+for `OutOfDustValidityWindow` before assuming the indexer crash-loop or a code
+regression — if present, a full `podman compose down && up -d` of the whole
+`standalone.yml` stack (not just restarting the indexer) is the fix, and it's safe
+precisely because nothing in that compose file is volume-backed.
+
+**What's NOT done:** no change to NOTES.md §6/BACKLOG.md's "known environmental traps"
+list itself (see the recommendation above — flagged, not silently applied). No change
+to `.gitignore` for `tests/.tmp/*.sqlite-wal`/`-shm` sidecar files `spawnFreshServer()`'s
+`stop()` doesn't currently clean up on every path (noticed while verifying `git status`
+stayed clean before committing — manually removed the leftover scratch directory this
+session's own test runs produced rather than editing `.gitignore`, since that was a
+pre-existing gap this task didn't cause and cleaning it up felt like scope creep beyond
+what was asked). Tasks 4/5/6/8 in BACKLOG.md still haven't had their own go-ahead
+conversation — untouched.
