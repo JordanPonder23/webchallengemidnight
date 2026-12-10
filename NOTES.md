@@ -497,3 +497,32 @@ if the intent was to unblock this task by handing it to tonight's run, the orche
 should untag the BACKLOG.md heading (or tell the loop to treat this specific
 invocation as the go-ahead) — right now the heading and the task instructions
 disagree, and the heading wins per this repo's own stated rule.
+
+### 2026-12-10 — Overnight loop: Conforming agent-network descriptor task, declined to build
+
+Was handed "Conforming agent-network descriptor — emit the .json capabilities file"
+(BACKLOG.md task 5) as tonight's task. Same check as the entry directly above: the
+task's own dispatch text and its BACKLOG.md heading both still read `[BLOCKED until
+the identity adapter is merged and the human untags.]`. Checked the prerequisite
+directly rather than taking the tag's word for it — `grep -n "BLOCKED\|identity
+adapter" BACKLOG.md` shows task 4 ("Agent identity adapter") is *also* still tagged
+`[BLOCKED]`, unchanged, and the entry directly above this one is this same loop
+declining to build it last session for the identical reason (its own prerequisite,
+the spec-gap-analysis-merged half, was satisfied but the human-untags half wasn't).
+So the identity adapter has not been merged — it doesn't exist in this worktree in
+any form — which means this task's precondition is doubly unmet: neither the
+prerequisite work nor the human untag has happened.
+
+Building the descriptor generator anyway would mean inventing the agent-identity
+surface (keys/roles/nonces for agents) it's supposed to describe, which is exactly
+the kind of improvisation NOTES.md §6 rule 6 and BACKLOG.md's own blocked-task
+discipline forbid — the descriptor's job is to keep the `.json` from drifting from
+*real* code, not to describe a surface that doesn't exist yet.
+
+Did not build the generator, the validator, or touch BACKLOG.md's tag. Nothing in
+the worktree changed this session. **For the human:** tasks 4 ("Agent identity
+adapter") and 5 (this one) are chained — unblocking 5 requires first building 4 and
+untagging it, then separately untagging 5. If the intent was to run 5 standalone
+(e.g. against a stub/mock identity surface) that would be a scope change from the
+task's own stated precondition and needs an explicit go-ahead, not an autonomous
+call. Tasks 4/5/6/8 all still await their own go-ahead conversation.
