@@ -707,3 +707,55 @@ checklist, not something to ship blind in an unattended pass. VPS sizing (§3.1,
 recommendation against actual constrained hardware. Tasks 4/5/6/8 in BACKLOG.md
 still haven't had their own go-ahead conversation — untouched, consistent with
 every session above.
+
+### 2026-12-10 — Overnight loop: Demo seed + storyboard task, declined to build
+
+Was handed "Demo seed + storyboard — make the two-minute video trivial to shoot"
+(BACKLOG.md task 8) as tonight's task, dispatched with its own heading and
+dispatch text both still reading `[BLOCKED until the runtime task is merged.]`.
+Same precondition check the three prior decline entries above used, not taken on
+the tag's word alone:
+
+- `git log --oneline` since the 2026-12-07 baseline shows exactly: site-actions
+  generator, debug lockdown, three decline-notes commits (identity adapter,
+  descriptor, browser runtime), and the deployment spike. No runtime/playground
+  work landed in any commit.
+- `find` for runtime/playground artifacts (excluding the vendored
+  `agentify-website-skill/` and `node_modules`) returns nothing anywhere in the
+  worktree.
+- BACKLOG.md's task 6 ("Browser runtime") heading is still tagged `[BLOCKED]`,
+  unchanged from the three prior nights that declined it for the identical
+  reason (this file's 2026-12-10 entries above, in order: identity adapter →
+  descriptor → browser runtime, each inheriting the last one's unmet
+  precondition).
+
+This task's own precondition — "the runtime task is merged" — is therefore
+false, and transitively unmet back through tasks 5 and 4 as well, the same
+chained-blocker situation the task-6 decline entry predicted. The task brief
+itself requires "every beat must reference real UI you built, with the exact
+clicks" for "an agent submits a signed task report through the browser
+runtime" — there is no browser runtime to reference. Writing a storyboard
+against it would mean either (a) inventing the runtime's UI/UX from scratch
+inside this task, which is the exact improvisation NOTES.md §6 rule 6 and this
+project's propose-don't-execute discipline forbid, or (b) scripting the
+storyboard against the existing hand-written `vendor-console`/`auditor-gui`
+pages instead and calling that "the browser runtime," which would misrepresent
+what was built relative to the task's own stated subject. Neither is a
+90-minute-timeout partial-progress situation; the precondition is simply false,
+which BACKLOG.md's own Operating notes say should have caused the orchestrator
+to skip this task without invoking the agent at all.
+
+Did not build `demo/`, the seed script, or `DEMO-STORYBOARD.md`, and did not
+touch BACKLOG.md's tags. Nothing in the worktree changed this session except
+this note. **For the human:** this is the fourth consecutive night this same
+blocked chain (tasks 4 → 5 → 6 → 8) has been handed to the loop and declined
+for the same root cause — the browser runtime (task 6) has never been built.
+If the intent is to unblock this line of work, it needs a live go-ahead
+conversation that either (a) builds task 6 (and its own prerequisites 4/5)
+first, or (b) explicitly authorizes a scope change for this task alone (e.g.,
+storyboarding against the existing hand-written vendor-console/auditor-gui
+pages instead of a not-yet-built runtime) — an autonomous overnight invocation
+is the wrong place to make that call per this repo's own stated rules. Also
+still true, flagged again since it hasn't been addressed across four sessions
+now: `PROJECTCONTEXT.md` does not exist at the worktree root, which BACKLOG.md's
+Operating notes say the loop's preflight requires.
