@@ -526,3 +526,57 @@ untagging it, then separately untagging 5. If the intent was to run 5 standalone
 (e.g. against a stub/mock identity surface) that would be a scope change from the
 task's own stated precondition and needs an explicit go-ahead, not an autonomous
 call. Tasks 4/5/6/8 all still await their own go-ahead conversation.
+
+### 2026-12-10 — Overnight loop: Browser runtime task, declined to build
+
+Was handed "Browser runtime — run the agent network in the page" (BACKLOG.md task
+6) as tonight's task, dispatched directly despite its own heading and dispatch text
+both still reading `[BLOCKED until the descriptor task is merged and the human
+untags.]`. Checked the chain rather than taking the dispatch at face value, same
+method as the two entries directly above (which declined tasks 4 and 5 last
+session for this identical reason):
+
+- `grep -n "BLOCKED" BACKLOG.md` — tasks 4 ("Agent identity adapter") and 5
+  ("Conforming agent-network descriptor") are *both still tagged `[BLOCKED]`,
+  unchanged* from the two prior overnight runs that declined them.
+- Neither prerequisite exists in this worktree in any form: no identity-adapter
+  module (task 4), no descriptor generator or emitted `.json` (task 5). `git log`
+  confirms — the only commits since the 2026-12-07 gap-analysis merge are the
+  site-actions generator and the debug lockdown, both from tonight-minus-one and
+  tonight.
+- This task's own precondition ("the descriptor task is merged and the human
+  untags") is therefore doubly unmet, and transitively triply unmet back through
+  task 4 — the exact chained-blocker situation the task-5 decline entry above
+  predicted almost verbatim ("unblocking 5 requires first building 4 ... tasks
+  4/5/6 all still await their own go-ahead").
+
+Building the browser runtime anyway would require either (a) inventing the
+identity-adapter's agent key/role/nonce surface and the descriptor's `.json`
+shape from scratch inside this task, which is exactly the "improvise the spec
+surface" move NOTES.md §6 rule 6 and the project's propose-don't-execute
+discipline forbid, or (b) wiring the agent playground straight to the existing
+hand-written `vendor-console`/`auditor-gui` `site-actions.js` paths and calling
+that "the agent network from the descriptor" when no descriptor exists yet —
+which would misrepresent what was built relative to the task's own done
+condition ("instantiates the agents from the descriptor through the identity
+adapter"). Neither is a 90-minute-timeout partial-progress situation; both are
+"the precondition is false," which this project's run rules say the orchestrator
+should have skipped without invoking the agent at all (BACKLOG.md's Operating
+notes: "`[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tagged headings are skipped by the
+orchestrator without invoking the agent... Untag to unlock").
+
+Did not build the runtime file, the agent playground panel, the LLM/key config
+panel, or touch BACKLOG.md's tags on tasks 4/5/6. Nothing in the worktree changed
+this session except this note and the environment check below. **For the human:**
+this is the third consecutive night this exact blocked-chain has been handed to
+the loop and declined for the same reason (tasks 4 → 5 → 6, each inheriting the
+last one's unmet precondition). If the intent is to actually unblock this line of
+work, it needs a live go-ahead conversation that either (a) builds task 4 first,
+or (b) explicitly authorizes a scope change (e.g., a stub/mock identity+descriptor
+surface for this task alone) — an autonomous overnight invocation is the wrong
+place for that decision per this repo's own stated rules. Also still true, flagged
+again since it hasn't been addressed across three sessions now: `PROJECTCONTEXT.md`
+does not exist at the worktree root, which BACKLOG.md's Operating notes say the
+loop's preflight requires — this interactive-style dispatch proceeded anyway
+because this file + README.md had what was needed, but an actual preflight-gated
+run would fail before ever reaching this task.
