@@ -475,3 +475,25 @@ session's own test runs produced rather than editing `.gitignore`, since that wa
 pre-existing gap this task didn't cause and cleaning it up felt like scope creep beyond
 what was asked). Tasks 4/5/6/8 in BACKLOG.md still haven't had their own go-ahead
 conversation — untouched.
+
+### 2026-12-10 — Overnight loop: Agent identity adapter task, declined to build
+
+Was handed "Agent identity adapter" (BACKLOG.md task 4) as tonight's task. Checked
+first per this file's own rule and BACKLOG.md's Operating notes ("`[BLOCKED]`/
+`[REQUIRES-GO-AHEAD]` tagged headings are skipped by the orchestrator without invoking
+the agent... Untag to unlock"): the task's heading in BACKLOG.md still reads
+`[BLOCKED until the spec gap analysis is merged and the human untags this...]`,
+unchanged. The spec gap analysis itself is merged (Task 2, moved to Done/retired
+2026-12-07), but the second half of the condition — the human untagging this specific
+heading — has not happened; every Agent Log entry since, including the one directly
+above this, confirms tasks 4/5/6/8 still await their own explicit go-ahead
+conversation, consistent with this project's "propose-don't-execute" discipline for
+blocked/gated tasks.
+
+Given that, and that I was invoked as the autonomous overnight loop (no live human to
+ask), did not build the identity adapter, touch any Jubjub/signing code, or edit
+BACKLOG.md's tag. Nothing else in the worktree changed this session. **For the human:**
+if the intent was to unblock this task by handing it to tonight's run, the orchestrator
+should untag the BACKLOG.md heading (or tell the loop to treat this specific
+invocation as the go-ahead) — right now the heading and the task instructions
+disagree, and the heading wins per this repo's own stated rule.
