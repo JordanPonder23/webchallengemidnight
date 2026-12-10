@@ -759,3 +759,86 @@ is the wrong place to make that call per this repo's own stated rules. Also
 still true, flagged again since it hasn't been addressed across four sessions
 now: `PROJECTCONTEXT.md` does not exist at the worktree root, which BACKLOG.md's
 Operating notes say the loop's preflight requires.
+
+### 2026-12-10 — Overnight loop: Community-shareable writeup — built, verified, committed
+
+Took BACKLOG.md's "Community-shareable writeup" task — unlike tasks 4/5/6/8
+above, this one's heading carries no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag, so
+it was fair to build. Same missing-`PROJECTCONTEXT.md` note as every session
+above; not a blocker, same reasoning as those entries.
+
+**Built, all committed in `community/`:** `README.md` (index, version table,
+verification summary) plus three self-contained writeups — `01-browser-signing-
+recipe.md` (import-map + hand-written WASM loader, no bundler, keys never
+leave the tab), `02-fast-verify-pattern.md` (the off-circuit pre-check for
+optimistic UI, with its honest two-implementations-of-security-math caveat),
+`03-signrecipe-preproof-workaround.md` (see finding below). Every code snippet
+in all three is copied verbatim from this fork's own committed source, not
+paraphrased from memory.
+
+**Verified against the real running stack today (node/indexer/proof-server all
+healthy), not just read from source:**
+- `node tests/golden-vectors.mjs` → 69 passed, 0 failed.
+- `node tests/fast-verify.mjs` → 14 passed, 0 failed.
+- `node tests/task2-e2e.mjs` → 11 passed, 0 failed (real deploy + bootstrap +
+  onboard + addContractor + submitTask + browser-signed disclose, then the
+  spawned server's own stdout/stderr grepped for key material — found none).
+
+**A real finding, not assumed, from actually re-testing an inherited
+workaround instead of trusting the comment above it:** writeup 3 was supposed
+to just document `api-server/midnight-client.js`'s `signTransactionIntents()`
+workaround (ported from `counter-cli/src/api.ts`/`agent.md`, for a documented
+`wallet-sdk-unshielded-wallet` bug — `addSignature()` hardcoding the
+`'pre-proof'` marker in `Intent.deserialize()`, causing "Failed to clone
+intent" on any already-proven transaction). The task brief's own wording asked
+to write this up "if still relevant in this fork's deps" — so instead of just
+copying the existing comment, I checked. Source read first: `grep -rn
+"Intent.deserialize" api-server/node_modules/@midnight-ntwrk/wallet-sdk-
+facade/dist/index.js` returns nothing on this fork's actually-resolved
+version; `TransactionOps.addSignature()` in `api-server/node_modules/
+@midnight-ntwrk/wallet-sdk-unshielded-wallet` (resolved version `3.1.0`, NOT
+the repo-root `package.json`'s `^2.0.0` pin — `api-server/` carries its own
+newer local override, see `package.json` vs `api-server/package.json`) no
+longer clones via `Intent.deserialize` at all; it mutates the existing
+intent's offer signatures in place. That reads like the bug's mechanism is
+gone. Confirmed by execution, not just by reading: temporarily edited
+`balanceTx()` to call the SDK's own native `wallet.signRecipe(recipe, signFn)`
+instead of `signTransactionIntents()`, ran `node tests/task2-e2e.mjs` against
+the live stack — deploy, bootstrapAdmin, onboardUser, addContractor, and
+submitTask (five independently proven+balanced+signed transactions) all
+succeeded, zero "Failed to clone intent" anywhere. Reverted immediately
+(`git checkout -- api-server/midnight-client.js`), deleted the scratch test
+file (`tests/diag-signrecipe-test.mjs`) and the diagnostic's throwaway
+`tests/.tmp/*` scratch files — the shipped code is byte-identical to before
+this task touched it; `git status --short` on `pipeline-audit-contract/`
+confirms clean. Decided not to go further and delete the now-apparently-dead
+workaround from the shipped code: this was a documentation task, and editing
+the load-bearing signing path for every deploy/circuit-call in the course of
+writing a README is exactly the kind of scope creep BACKLOG.md's own
+parked-ideas list warns against for this contract's signature-handling code
+("it is done, verified, and load-bearing; this fork wraps it, it does not
+reopen it" — written about the signature *scheme*, but the same caution
+applies to touching its transport plumbing mid-writeup-task). Writeup 3
+documents the original bug, the live disproof, the exact versions on both
+sides, and tells the reader how to re-run the same check against their own
+pinned SDK version — which is the actually load-bearing claim for anyone
+copying this pattern cold off a README, not "trust our comment."
+
+**Also corrected while drafting, caught by checking rather than assuming:**
+an early draft of the README's version table claimed the installed `compactc`
+CLI was `0.36.1`. Wrong — this machine has two separate Compact installs:
+`compactc` (fixed binary on `PATH`, `compactc --version` → `0.31.0`, the exact
+match for the committed build's `contract-info.json`) and `compact` (the
+multi-version Dev Tool CLI, `compact --version` → `0.5.3`, whose own
+currently-active *managed* compiler happens to be `0.36.1`, unrelated to the
+`compactc` binary). Fixed before committing; flagged in the README itself so
+the next reader doesn't make the same mix-up.
+
+**What's NOT done:** no production code changed (by design — this was a
+docs task, and the one experimental edit was reverted, see above). Did not
+chase the newer `compact`-managed `0.36.1`/`0.37.0` compiler or recompile
+anything — out of scope, and recompiling risks new `.zkir`/prover/verifier
+keys that nothing in this task needed to touch. Did not revisit
+`PROJECTCONTEXT.md`'s absence (same non-blocking flag as every prior session).
+Tasks 4/5/6/8 in BACKLOG.md still haven't had their own go-ahead conversation
+— untouched, consistent with every session above.
