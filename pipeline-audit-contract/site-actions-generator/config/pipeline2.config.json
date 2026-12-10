@@ -1,0 +1,23 @@
+{
+  "contract": "pipeline2",
+  "_comment": "Human-maintained allowlist for pipeline2-out/compiler/contract-info.json. Nothing in contract-info.json becomes a tool unless it has an entry here (guardrail 1). Effect and description are typed by a human, never inferred (guardrail 2). Identity/admin-shaped circuits (bootstrapAdmin, onboardUser, addContractor, setIdentityStatus, proposeOnboard, approvePendingOnboard, setMemberAccess) are deliberately left out of this allowlist entirely -- this is the validation run against the contract we already have a hand-written, trusted answer for, and none of those circuits have a website_* equivalent in vendor-console or auditor-gui today.",
+  "circuits": {
+    "getTaskStatus": {
+      "toolName": "get_task_status",
+      "effect": "read",
+      "description": "Read a submitted task's on-chain status commitment by taskId. Changes nothing. Used as the pre-check for submitTask and discloseTaskDetails below."
+    },
+    "submitTask": {
+      "toolName": "submit_task",
+      "effect": "irreversible",
+      "precheckCircuit": "getTaskStatus",
+      "description": "Submit a signed, on-chain pipeline maintenance task report. This is a real blockchain write and cannot be undone or edited afterward -- taskIds are permanent."
+    },
+    "discloseTaskDetails": {
+      "toolName": "disclose_task_details",
+      "effect": "irreversible",
+      "precheckCircuit": "getTaskStatus",
+      "description": "Disclose a specific field of a previously submitted task to an authorized auditor, recording the disclosure on-chain. Requires a signed proof of auditor authority and cannot be undone."
+    }
+  }
+}

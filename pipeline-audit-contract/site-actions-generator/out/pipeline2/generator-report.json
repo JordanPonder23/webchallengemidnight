@@ -1,0 +1,163 @@
+{
+  "contract": "pipeline2",
+  "contractInfoPath": "../contract/src/pipeline2-out/compiler/contract-info.json",
+  "configPath": "config/pipeline2.config.json",
+  "generatedAt": "2026-12-10T04:48:41.337Z",
+  "included": [
+    {
+      "circuitName": "getTaskStatus",
+      "toolName": "get_task_status",
+      "effect": "read",
+      "precheckCircuit": null,
+      "usesParty": false,
+      "identityArgsStripped": [],
+      "exposedArgs": [
+        "taskId"
+      ]
+    },
+    {
+      "circuitName": "submitTask",
+      "toolName": "submit_task",
+      "effect": "irreversible",
+      "precheckCircuit": "getTaskStatus",
+      "usesParty": true,
+      "identityArgsStripped": [
+        "pubKeyX",
+        "pubKeyY",
+        "sigRx",
+        "sigRy",
+        "sigS",
+        "nonce"
+      ],
+      "exposedArgs": [
+        "taskId",
+        "segmentId",
+        "timestamp",
+        "status",
+        "reportHash",
+        "measurementsHash",
+        "rand"
+      ]
+    },
+    {
+      "circuitName": "discloseTaskDetails",
+      "toolName": "disclose_task_details",
+      "effect": "irreversible",
+      "precheckCircuit": "getTaskStatus",
+      "usesParty": true,
+      "identityArgsStripped": [
+        "pubKeyX",
+        "pubKeyY",
+        "sigRx",
+        "sigRy",
+        "sigS",
+        "nonce"
+      ],
+      "exposedArgs": [
+        "taskId",
+        "field"
+      ]
+    }
+  ],
+  "rejected": [],
+  "excluded": [
+    {
+      "circuitName": "bootstrapAdmin",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "onboardUser",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "addContractor",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "setIdentityStatus",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "proposeOnboard",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "approvePendingOnboard",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "setMemberAccess",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "setProjectInfo",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "deriveKeyIdPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "computeChallengePure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "onboardDigestPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "jubjubDPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "addContractorDigestPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "submitTaskDigestPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "discloseDigestPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "setIdentityStatusDigestPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "proposeOnboardDigestPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "approvePendingOnboardDigestPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "setMemberAccessDigestPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "setProjectInfoDigestPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "accessLevelMeetsPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "submitTaskCommitmentPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "memberAccessCommitmentPure",
+      "reason": "not present in the generator config allowlist"
+    },
+    {
+      "circuitName": "projectInfoCommitmentPure",
+      "reason": "not present in the generator config allowlist"
+    }
+  ],
+  "fatal": [],
+  "schemaWarnings": []
+}

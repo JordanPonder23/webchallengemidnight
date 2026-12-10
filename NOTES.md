@@ -273,3 +273,93 @@ explicitly-scoped BACKLOG task, queued early, thoroughly documented.
 
 Not yet done: the generator itself (task is queued, not started). Tasks 4/5/6/8 in
 BACKLOG.md still haven't had their own go-ahead conversation.
+
+### 2026-12-10 — Overnight loop: built the contract-aware site-actions generator
+
+Took the queued "Contract-aware site-actions generator" task from BACKLOG.md (human had
+explicitly pre-authorized starting it any night, not blocked on anything). Environment
+note, not a blocker: this worktree has no `PROJECTCONTEXT.md` at its root, though the
+task brief and `BACKLOG.md`'s own "Operating notes" both say one should exist for the
+loop's preflight. This session's own NOTES.md + README.md had everything needed, so
+work proceeded; flagging the missing file in case the loop's actual preflight check
+(not exercised by this interactive dispatch) would otherwise fail.
+
+**Built:** `pipeline-audit-contract/site-actions-generator/` — a small, dependency-free
+Node/ESM CLI (`generate.mjs`) plus a library (`lib/`) that reads a compiled contract's
+`contract-info.json` and a human-authored allowlist config, and writes a draft
+`site-actions.generated.js` + an unwired `circuit-bridge.generated.js` stub + an
+`agent-manifest.fragment.json` + a `generator-report.json`. Full design rationale and
+usage: its own `README.md`. All four guardrails from the task brief are enforced in
+`lib/guardrails.mjs`:
+
+1. Allowlist opt-in only, **plus** a second, independent heuristic
+   (`lib/identity-circuit-heuristic.mjs`) that rejects any allowlisted circuit whose name
+   looks role-management-shaped (matches `bootstrap|onboard|identity|admin|role|access|
+   approve|propose|contractor`) unless the config also sets `confirmIdentityCircuit:
+   true` — being in the allowlist alone is deliberately not enough for those.
+2. `effect` and `description` are read verbatim from config; missing/invalid either one
+   rejects the circuit outright. No code path ever looks at a circuit's argument shape
+   to guess `effect`.
+3. `lib/identity-args.mjs` strips `pubKeyX`/`pubKeyY`/`sigRx`/`sigRy`/`sigS`/`nonce` by
+   name (case/underscore-insensitive), unconditionally, even when only one of the six is
+   present — not gated on the full signed-call shape appearing. A signed circuit gets a
+   `party` argument instead (enum left for a human to fill in from the real wallet list).
+4. An `irreversible` circuit needs a `precheckCircuit` named in config that is itself
+   allowlisted with `effect: "read"` and really exists in `contract-info.json` — any of
+   those failing rejects the tool rather than generating it anyway.
+
+**Tests:** `site-actions-generator/test/guardrails.test.mjs`, `node --test` (built-in
+runner, no new dependency) — 13 tests, one or more per guardrail against a synthetic
+contract, plus one asserting no generated output ever contains a generic
+call-any-circuit dispatch surface. All 13 pass.
+
+**Validation run** (the actual point of the exercise): ran the generator against the
+real, committed `pipeline-audit-contract/contract/src/pipeline2-out/compiler/
+contract-info.json` with a new config, `site-actions-generator/config/pipeline2.config.json`,
+allowlisting only `getTaskStatus` (read), `submitTask` (irreversible, precheck
+`getTaskStatus`), and `discloseTaskDetails` (irreversible, precheck `getTaskStatus`) —
+deliberately leaving every identity/admin circuit and internal `*Pure` helper out of the
+allowlist entirely, same posture as the hand-written sites. Output committed under
+`site-actions-generator/out/pipeline2/`. Full comparison against the hand-written
+`vendor-console`/`auditor-gui` `site-actions.js` is in `site-actions-generator/
+VALIDATION.md`, written up rather than silently reconciled, per the task's own done
+condition. Headline finding, **the one a future human must not skip**: a config that
+satisfies all four guardrails on paper still produced `disclose_task_details` as a
+standalone, model-callable tool — strictly more exposed than anything the hand-written
+`auditor-gui` actually does with the same circuit (which only ever calls
+`discloseTaskDetails` internally, as a fixed-granularity `Role.AUDITOR` proof anchor via
+`api-server/server.js`'s `proveAuditorViaDisclose`, discarding its disclosed-content
+return value). Other real, smaller differences recorded in `VALIDATION.md`: the
+generated `submit_task` exposes `rand`/`measurementsHash` directly (the hand-written one
+derives both client-side and never shows them to the model); the generated
+`get_task_status` would hit the real on-chain circuit (~20-30s, confirmed in
+`pipeline2.compact`: `return taskCommitments.lookup(disclose(taskId))`) where the
+hand-written `check_task_status` reads the off-chain content store instead.
+
+**What is and isn't safe to do with this generator, for the next person:**
+
+- Safe: running it read-only against any contract's `contract-info.json` plus a new
+  config to get a draft to review. Nothing it writes is wired into any running
+  `agentTools` list — every `execute()` in its output calls an unwired stub that throws.
+- Safe: using its guardrail *mechanism* (the allowlist/effect/strip/precheck checks in
+  `lib/guardrails.mjs`) as a reference for hand-reviewing a brand-new contract's own
+  config before writing one.
+- **Not safe:** treating "the generator accepted this config and produced output" as
+  equivalent to "this tool is safe to ship." `VALIDATION.md` finding 1 is a concrete,
+  real counterexample on this exact contract — a human still has to ask, per tool,
+  whether the *capability* itself (not just its schema) matches what the product
+  actually intends to expose, which the four guardrails do not and cannot check.
+- **Not safe:** wiring any `*.generated.js` output directly into a real site's
+  `agent-manifest.json` without first implementing `circuit-bridge.generated.js`'s
+  stubs and deciding, per tool, whether to ship it at all (see `README.md`'s usage
+  section, step 4, and `VALIDATION.md`'s three non-reconciled differences).
+- Not touched / explicitly out of scope, per the task brief: no dynamic
+  `website_call_circuit(name, args)` tool was built, considered, or left half-built
+  anywhere in this design — confirmed by its own test (`test/guardrails.test.mjs`, "no
+  generated output ever contains a generic call-any-circuit dispatch surface").
+
+Not yet done: actually wiring a reviewed, human-finished draft into either real site's
+`agentTools` — that was never this task's scope (the brief stops at "a human reviews
+its draft," which is what's delivered). Tasks 4/5/6/8 in BACKLOG.md still haven't had
+their own go-ahead conversation; this task was the one explicitly pre-authorized to run
+without one.

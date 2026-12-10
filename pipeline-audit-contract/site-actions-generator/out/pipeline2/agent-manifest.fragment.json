@@ -1,0 +1,12 @@
+{
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.generated.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_task_status",
+      "submit_task",
+      "disclose_task_details"
+    ]
+  }
+}
