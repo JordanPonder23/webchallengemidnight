@@ -580,3 +580,130 @@ does not exist at the worktree root, which BACKLOG.md's Operating notes say the
 loop's preflight requires — this interactive-style dispatch proceeded anyway
 because this file + README.md had what was needed, but an actual preflight-gated
 run would fail before ever reaching this task.
+
+### 2026-12-10 — Overnight loop: Deployment spike — built, dry-run PASSED
+
+Took BACKLOG.md's "Deployment spike" task — unlike tasks 4/5/6 above, this one's
+heading carries no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag, so (per the same
+precondition-checking discipline the three declines above used) it was fair to
+build, not just propose. Same missing-`PROJECTCONTEXT.md` note as every session
+above; not a blocker, same reasoning as those entries.
+
+**Scope correction, flagged not silently absorbed:** the task brief says "static
+hosting of the three frontends." Only **two** exist and are servable —
+`vendor-console`, `auditor-gui`. The third (BACKLOG.md task 6, "Browser runtime") is
+still `[BLOCKED]` and was NOT built by this session or the three sessions before it
+(confirmed via `grep -n BLOCKED BACKLOG.md` and this file's own three most recent
+prior entries). `DEPLOYMENT-PLAN.md` §0 states this explicitly up front and covers
+the two real sites in full, with a one-paragraph note on how the third slots into
+the same topology once it exists — did not invent a third site to match the task
+brief's wording.
+
+**Built, all committed:**
+- `DEPLOYMENT-PLAN.md` (worktree root) — topology diagram, static hosting +
+  CORS/CSP requirements (cross-checked against the vendored `agentify-website-
+  skill/references/bundle_and_hosting.md`, the authoritative source for this, not
+  guessed), Caddy reverse-proxy config, the Midnight-stack VPS topology, the
+  `DEBUG_MODE=off` posture (already built by a prior session — confirmed correct,
+  not re-built), the health-check supervisor, and the artifact-bundle dry run
+  results. Full detail lives there; this entry covers what's NOT self-evident from
+  reading that file cold.
+- `pipeline-audit-contract/scripts/build-release.mjs` — assembles a pruned,
+  secret-free `dist/release/` (already gitignored via the pre-existing `dist/`
+  rule) with `api-server`/`vendor-console`/`auditor-gui` + the compiled
+  `contract/src/pipeline2-out` artifacts, every test/inspect/backup file excluded,
+  any real `.env` refused.
+- `pipeline-audit-contract/scripts/midnight-stack-supervisor.sh` — checks all six
+  processes (node/proof-server/indexer/api-server/vendor-console/auditor-gui) via
+  real health endpoints; implements the documented two-step indexer-crash-loop fix
+  (light `podman restart` first, escalating to stop+rm+recreate only if `/ready`
+  doesn't recover within a grace window) from this file's own 2026-12-07/2026-12-10
+  entries and `docs/midnight-context/02-toolchain.md`'s "Known issues." Deliberately
+  does NOT auto-recover node/proof-server (the separate `OutOfDustValidityWindow`
+  clock-drift class, 2026-12-10 entry above) — alerts instead, since a full-stack
+  recreate on an unattended cron felt like a bigger blast radius than this task
+  should authorize on its own. Verified live against the real running stack: all
+  six checks `OK`, `exit 0`.
+
+**A real bug this task's own first draft introduced, found and fixed by the dry run
+itself (not a pre-existing repo bug):** `build-release.mjs`'s first cut symlinked
+only the workspace-root `node_modules` into each bundled service. Booting the
+bundle failed immediately: `CompactError: Version mismatch: compiled code expects
+0.16.0, runtime is 0.15.0`. Root cause, confirmed by inspection: this npm workspace
+has TWO packages (`api-server/`, `contract/`) each carrying their OWN local
+`node_modules` override for a dependency whose version conflicts with the hoisted
+root (`api-server/node_modules`: wallet-sdk-* + `uuid`; `contract/node_modules`:
+`@midnight-ntwrk/compact-runtime@0.16.0` vs root's pinned `0.15.0`) — the exact same
+version-skew class this file already documents for `ledger-v8` duplicates, just a
+different package, and triggered specifically by this task's own naive first
+symlink strategy, not something any prior session hit. Fixed: each service's own
+local `node_modules` is symlinked first (nearest-wins resolution, same as the
+unbundled tree), plus a separate root-level fallback symlink one directory up.
+Confirmed by `require.resolve()` after the fix: resolves to
+`contract/node_modules/@midnight-ntwrk/compact-runtime` (0.16.0), matching
+`contract-info.json`'s own `"runtime-version": "0.16.0"`. Kept as a documented trap
+in the script's own header comment and in `DEPLOYMENT-PLAN.md` §6.2, not silently
+fixed-and-forgotten.
+
+**Dry run — against the real local stack, no mocks, verified not assumed:**
+deployed a fresh contract from the bundled `api-server` (`POST /api/deploy` →
+real address, real proof-server/indexer round trip) with `DEBUG_MODE` unset the
+entire time (`env -u DEBUG_MODE`); confirmed `GET /api/debug/circuit-calls` → 404
+from the bundle; confirmed both bundled GUI processes serve their static files
+(200s), proxy through to the bundled api-server correctly
+(`GET /api/contract-status` via vendor-console's proxy returned the real deployed
+address), and carry the exact CORS (`Access-Control-Allow-Origin: *` on
+`agent-manifest.json`/`links.json`/etc., **not** on business endpoints) and CSP
+(`runtime/sandbox-worker.js`'s worker policy) headers `bundle_and_hosting.md`
+specifies, confirmed via `curl -D -`, not assumed from reading the source once.
+Then ran the FULL `scripts/seed-demo.mjs` against the bundle's running api-server
+over HTTP (not against the normal unbundled dev server) — bootstrapped ADMIN,
+onboarded 2 auditors + 1 HR, approved 3 vendors as contractors, submitted 11
+maintenance tasks spread across every `Status` the contract supports, every single
+one a real Schnorr-signed payload + a real PLONK proof generated from the bundled
+`contract/src/pipeline2-out/keys/*` artifacts + a real on-chain transaction, all
+with `DEBUG_MODE` unset throughout. This is the done condition's "verify it serves
+and passes its smoke test with DEBUG_MODE unset" — satisfied against the real
+stack, not mocked, not just a health-check ping.
+
+**Real, dated finding outside this repo's own code, logged per CLAUDE.md rule 4 in
+`docs/midnight-context/05-open-questions.md` (not just here, since it's shared
+platform knowledge, not product-specific):** Midnight **Preprod**'s RPC and
+indexer are decommissioned (confirmed directly via `curl` against
+`rpc.preprod.midnight.network`/`indexer.preprod.midnight.network` — both return
+explicit `ENDPOINT_DECOMMISSIONED` errors naming 2026-10-09 and pointing at a
+Blockfrost-hosted replacement requiring a `project_id` token), directly
+contradicting this repo's own committed `README.md`/`MIGRATION_GUIDE.md`/
+`counter-cli/src/config.ts`, which still describe Preprod as "recommended for
+getting started." **Preview is alive and responding correctly** (verified the same
+way — real peer count from `rpc.preview.midnight.network/health`, a valid GraphQL
+response from `indexer.preview.midnight.network`), so `DEPLOYMENT-PLAN.md` §3.2
+recommends Preview as the real-testnet path today, not Preprod. Did not fix
+`counter-cli`'s stale config (unrelated template boilerplate, out of scope for this
+fork). Two sub-questions this session couldn't resolve without a funded real
+wallet or an SDK-level check — the `wss://` vs `https://` scheme for
+`MIDNIGHT_NODE` against a remote node, and whether the Preview faucet's funding
+flow (page confirmed reachable, never actually exercised) really dispenses tNight
+— are both logged as OPEN in `05-open-questions.md`, not guessed.
+
+**Also flagged, per the task brief's own instruction to "flag everything this
+assumption touches":** `additionalFeeOverhead`'s hardcoded-guess status
+(`cost-model.md`'s own finding, pre-existing, not re-derived here) touches
+`commit-flush.js`'s DUST-sufficiency decision rule, every number in
+`cost-model.md`'s cost-at-scale extrapolation table, and — deliberately — no new
+"budget N DUST/month" number was invented for this plan, since that would just be
+the local-devnet number wearing a production costume. `DEPLOYMENT-PLAN.md` §3.3
+spells out each touch point instead of asserting a safe-sounding total.
+
+**What's NOT done:** actual public deployment (correctly out of scope — no push/
+remote/clone from this worktree, never attempted). systemd units for the three
+Node services themselves (`DEPLOYMENT-PLAN.md` §5.1 has example unit files, not
+installed or tested — this worktree has no systemd to test against). The
+recommended page-level CSP for `index.html` (§2.1) is written up but deliberately
+NOT applied — changing response headers for every page visitors hit is a product
+decision needing a real-browser check per `bundle_and_hosting.md`'s own "Mounting"
+checklist, not something to ship blind in an unattended pass. VPS sizing (§3.1,
+§7) is a reasoned floor from observed local proving time, not a benchmarked
+recommendation against actual constrained hardware. Tasks 4/5/6/8 in BACKLOG.md
+still haven't had their own go-ahead conversation — untouched, consistent with
+every session above.
