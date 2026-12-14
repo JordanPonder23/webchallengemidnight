@@ -30,8 +30,9 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ## Task: Agent identity adapter — agents get keys, roles, nonces like humans
 
-[BLOCKED until the spec gap analysis is merged and the human untags this — build order may change
-its shape.]
+[UNBLOCKED 2026-12-14 — explicit human go-ahead, live conversation: build the full agentic chain
+(this task, then the descriptor, then the browser runtime) for the hackathon submission, not a stub.
+Declined four nights running before this; do not re-litigate the go-ahead on a future run.]
 
 Core thesis made concrete: an agent's identity rides the SAME signature-bound path as a human's —
 Jubjub keypair held client-side, `callerKey = persistentHash(pubKeyX, pubKeyY)`, Schnorr-signed
@@ -50,7 +51,8 @@ the module's output (cold-start stack; verify the tx lands in a block via the in
 
 ## Task: Conforming agent-network descriptor — emit the .json capabilities file
 
-[BLOCKED until the identity adapter is merged and the human untags.]
+[BLOCKED until the identity adapter is merged — purely a sequencing gate now. Human go-ahead for the
+full chain (this task included) already given 2026-12-14; do not re-ask, just wait for the merge.]
 
 Build a small generator (script or build step) that emits the publicly accessible `.json` file the
 spec requires, describing the agent network and its capabilities, from a declarative source-of-truth
@@ -65,9 +67,10 @@ generator + validator committed, NOTES.md records the exact conformance claims.
 
 ## Task: Browser runtime — run the agent network in the page
 
-[BLOCKED until the descriptor task is merged and the human untags. This is the hardest task — if you
-hit the 90-minute timeout mid-flight, commit working intermediate state with a clear NOTES.md
-continuation plan; the next night's run should be able to resume.]
+[BLOCKED until the descriptor task is merged — purely a sequencing gate now. Human go-ahead for the
+full chain (this task included) already given 2026-12-14; do not re-ask, just wait for the merge.
+This is the hardest task — if you hit the 90-minute timeout mid-flight, commit working intermediate
+state with a clear NOTES.md continuation plan; the next night's run should be able to resume.]
 
 Wrap the existing browser-side signing machinery (import map, compiled contract WASM, compact
 runtime — already proven in vendor-console and auditor-gui) into the runtime file the spec requires:
