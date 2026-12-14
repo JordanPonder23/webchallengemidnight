@@ -127,19 +127,38 @@ browser; caller's router/keys govern, never the peer's.
 
 **Exists:** nothing — no peer site exists yet in this hackathon scope.
 
-**Gap, and an ambiguity to record both readings of:** CHALLENGE-REQS.md item 5 says the
-network should interact with the website, "optionally" with other agentic websites. Two
-readings:
+**RESOLVED, 2026-12-14 (human decision, live conversation).** Re-pulled the live upstream
+spec to check this against reading drift: it now frames live second-origin loading under an
+explicit "MVP Interoperability Checks" section ("after user approval, load an exact named
+network from a second origin and run it locally in the caller's browser") — reads as closer
+to reading (b) than (a) below. **Action item, not yet done:** the upstream doc's section
+numbering/terminology ("Front agent" as a defined term, a named "MVP Interoperability
+Checks" section) does not match our 2026-12-07 `AGENTIC-WEB-SPEC.md`/
+`SPEC-UPSTREAM-VERBATIM.md` captures — the spec has moved since capture. Re-fetch and
+re-diff the full file before the browser-runtime task is called done, per this project's own
+"spec changes frequently" rule; do not build against memory of this gap-analysis entry alone.
+
+Original two readings, for context:
   - **(a) Minimal-conforming reading:** peer-loading capability only needs to exist in
-    the runtime (it already does, vendored) — we are not required to actually demonstrate
-    a second live agentic site calling or being called by ours.
+    the runtime (it already does, vendored) — no live second-site demo required.
   - **(b) Stronger reading for judging:** "Quality of the Idea" rewards demonstrating the
     actual interop, and the official examples make a two-site demo (guesthouse ↔ harbor
     tours ↔ pizzeria) look like the intended showcase, not an edge case.
-  Recommendation (not a decision — flagging for the human): build one trivial second
-  "agentic site" (even a single-agent stub with no real business logic) whose only job is
-  to demonstrate cross-site calling against our real pipeline-audit network, to bank
-  reading (b) cheaply without building a second full product.
+
+**Decision: build the real thing, not a stub.** `vendor-console` (port 3200) and
+`auditor-gui` (port 3100) are already two separate origins, each already publishing a real
+agent network (`pipeline_vendor_assistant`, `pipeline_auditor_assistant`) with CORS-enabled
+manifests — there is no need for a throwaway third "stub" site. Direction: **vendor-console
+is the caller, auditor-gui is the peer.** Flow: human drives vendor-console's front_man
+through a signed submission, then (one consent step, per spec §6's required third-party-
+origin consent mechanism) the front_man retrieves and instantiates auditor-gui's real
+network live in the vendor page to get an independent on-chain re-verification — real
+agent-to-agent interop, no private content crossing the boundary (already
+`PRIVACY-ARCHITECTURE.md`'s deny-by-default shape; the descriptor task just needs to name
+the allowed fields explicitly). The vendored runtime's `remote.js`/`mcp.js`/`engine.js`
+already implement generic peer retrieval/execution — this is wiring, not new protocol code.
+Symmetric (auditor-calls-vendor) explicitly deferred, not built, to keep scope to the
+deadline.
 
 ### 1.5 BYOK / LLM key configuration panel (spec §5, item 5; CHALLENGE-REQS.md item 4, optional)
 
@@ -280,8 +299,9 @@ project's "amendment note, not rewrite of history" convention.
 **Phase 4 — mount + test (replaces "Browser runtime" task, narrower scope):**
 - Copy runtime into both pages, write `site.js`/`assistant-section.html` per page, run
   the skill's own test templates + `build_network.mjs --check`.
-- Decide and build the §1.4 ambiguity resolution (stub second site for peer-call demo) if
-  the human picks reading (b).
+- §1.4 RESOLVED 2026-12-14: build the real peer-call demo, no stub. vendor-console's
+  front_man retrieves + instantiates auditor-gui's real network live (consent-gated) for an
+  independent re-verification step. See §1.4 for full detail and the re-diff action item.
 
 **Phase 5 onward (unchanged in spirit):** Deployment spike, Demo seed + storyboard,
 Community writeup — the writeup task gets sharper scope per §2 (publish the
@@ -301,8 +321,8 @@ BACKLOG already notes.
    default router (e.g. OpenRouter, also vendored as `openrouter-connect.js`) and losing
    items 9–10. No code blocks on this — just needs a choice before Phase 3's manifest is
    finalized.
-2. **§1.4's ambiguity** — build a stub second agentic site to demonstrate real peer
-   interop, or rely on the capability existing without demonstrating it live.
+2. **§1.4's ambiguity — RESOLVED 2026-12-14**: build the real peer-call demo using the two
+   existing sites (vendor-console calls auditor-gui), not a stub. See §1.4.
 3. **§3's two-agent network design** — this doc's recommendation, not yet a human
    checkpoint per the skill's own required workflow step.
 
