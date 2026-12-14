@@ -13,6 +13,7 @@ import { fileURLToPath } from 'url';
 import { ensureStackUp, assertStackIsDown, ensureRedisUp } from './lib/orchestrate.mjs';
 import { spawnFreshServer } from './lib/spawn-server.mjs';
 import { runRegressionSuite } from './regression.mjs';
+import { runDebugLockdownSuite } from './debug-lockdown.mjs';
 import { runThreePartySuite } from './three-party.mjs';
 import { runSeedDemoSuite } from './seed-demo.mjs';
 import { runReadModelSuite } from './read-model.mjs';
@@ -176,6 +177,25 @@ async function main() {
         for (const f of failures) console.log(`  - ${f}`);
     }
 
+    // Debug endpoint lockdown (fork summary §6.2): proves /api/debug/*
+    // (including the tamper primitive regression.mjs above just exercised
+    // with DEBUG_MODE=1) 404s with DEBUG_MODE unset, and is reachable again
+    // with it set. Spawns its own two disposable servers; see
+    // tests/debug-lockdown.mjs.
+    console.log(`\n== Running debug-lockdown suite (/api/debug/* gated behind DEBUG_MODE) ==\n`);
+    let dlResult;
+    try {
+        dlResult = await runDebugLockdownSuite();
+    } catch (err) {
+        console.error('\nDebug-lockdown suite crashed:', err);
+        process.exit(1);
+    }
+    console.log(`\n${dlResult.passCount} passed, ${dlResult.failCount} failed (debug-lockdown.mjs)`);
+    if (dlResult.failCount > 0) {
+        console.log('Failed checks:');
+        for (const f of dlResult.failures) console.log(`  - ${f}`);
+    }
+
     // Task 1: "three-party reality" -- genuinely distinct admin/vendor/
     // auditor WALLETS (own process, own WALLET_SEED), not just distinct
     // Schnorr keys under one shared wallet. Spawns/tears down its own three
@@ -283,9 +303,9 @@ async function main() {
     const t31Result = await runAsChildProcess('task31-vendor-console-e2e.mjs');
     console.log(`\n${t31Result.passCount} passed, ${t31Result.failCount} failed (task31-vendor-console-e2e.mjs)`);
 
-    const totalPass = rmResult.passCount + csResult.passCount + cqResult.passCount + rcResult.passCount + fvResult.passCount + scModResult.passCount + dcModResult.passCount + passCount + tpResult.passCount +
+    const totalPass = rmResult.passCount + csResult.passCount + cqResult.passCount + rcResult.passCount + fvResult.passCount + scModResult.passCount + dcModResult.passCount + passCount + dlResult.passCount + tpResult.passCount +
         scLiveResult.passCount + dcLiveResult.passCount + sdResult.passCount + gvResult.passCount + t2Result.passCount + t31Result.passCount;
-    const totalFail = rmResult.failCount + csResult.failCount + cqResult.failCount + rcResult.failCount + fvResult.failCount + scModResult.failCount + dcModResult.failCount + failCount + tpResult.failCount +
+    const totalFail = rmResult.failCount + csResult.failCount + cqResult.failCount + rcResult.failCount + fvResult.failCount + scModResult.failCount + dcModResult.failCount + failCount + dlResult.failCount + tpResult.failCount +
         scLiveResult.failCount + dcLiveResult.failCount + sdResult.failCount + gvResult.failCount + t2Result.failCount + t31Result.failCount;
     console.log(`\n== TOTAL: ${totalPass} passed, ${totalFail} failed ==`);
     process.exit(totalFail > 0 ? 1 : 0);

@@ -28,86 +28,6 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ---
 
-## Task: Contract-aware site-actions generator — scoped, build-time only
-
-Added 2026-12-07 from a live design conversation (not yet executed — queue this early,
-per explicit human direction, but it is not blocked on anything and can start any
-night). See `graphs-diagrams/07-agentic-two-networks.html`,
-`08-agentic-request-flow.html`, and `09-contract-aware-generator-proposed.html` for the
-visual version of everything below; the third one is the actual design doc for this task.
-
-**The goal this serves:** today, `vendor-console/public/{page.js,site-actions.js}` and
-`auditor-gui/public/{page.js,site-actions.js}` are hand-written against this one
-contract's specific shape (`taskId`, `segmentId`, `CONTRACTOR`/`AUDITOR`, the exact
-`/api/tasks` and `/api/audit/*` routes). Swap the Compact contract for a different
-industry entirely and someone has to hand-write a new pair from scratch. Every compiled
-contract already emits `contract-info.json` — every circuit's name and typed arguments,
-machine-readable, today, no new compiler work needed. The ask: a build-time generator
-that reads that file and produces a *draft* `site-actions.js` + manifest, so swapping
-industries becomes "point the generator at a new contract and review its draft," not
-"hand-write the adapter again."
-
-**The explicit constraint, stated up front because it's the whole risk of this task:**
-this must never become "the agent can call any circuit with any arguments." That would
-throw away the one thing that makes the hand-written tools safe today — access-gated,
-pre-checked, human-reviewed writes. Four guardrails, all required, none optional:
-
-1. **Allowlist, opt-in only.** A human-maintained config names which circuit(s) are even
-   eligible to become a tool. Nothing is included by default. Identity/admin circuits
-   (`bootstrapAdmin`, `onboardUser`, `setIdentityStatus`, anything role-management-shaped)
-   are never auto-included — a human has to deliberately opt one in.
-2. **Human-supplied effect + description per circuit, never inferred.** `read` / `write`
-   / `irreversible` is assigned by a person, not guessed from the circuit's argument
-   shape. A write circuit must never silently end up classified `read` because an
-   inference heuristic got it wrong.
-3. **Identity/signature arguments stripped automatically, always.** Any argument that
-   looks like `pubKeyX`/`pubKeyY`/`sigRx`/`sigRy`/`sigS`/`nonce` (or matches the existing
-   signed-call shape) is removed from the model-facing JSON Schema unconditionally and
-   routed through the existing identity/signing boundary (`page.js` resolving a known
-   wallet `party`) — never exposed as a literal tool argument, exactly like
-   `submit_task`/`compare_record` already do by hand.
-4. **Irreversible needs a paired read-only check, or it doesn't ship.** Mirrors
-   `check_task_eligibility` today — the generator should look for (or require a human to
-   name) a corresponding read-only circuit/query and wire it as the pre-check; an
-   irreversible tool with no pre-check is rejected, not generated anyway.
-
-**Build-time only — the one rule that makes the other four meaningful.** The generator
-runs once per contract, like `agentify-website-skill/scripts/build_network.mjs`, and
-emits static, versioned files a human reviews before they're wired into `agentTools`.
-There is no `website_call_circuit(name, args)` dynamic-dispatch tool, ever, at any point
-in this design — the live agent only ever sees the finite, named tools that existed at
-build time, same as today's hand-written ones. If a future idea reintroduces a generic
-circuit-calling tool, that is a regression of this task's whole point, not an extension
-of it.
-
-**Validation plan:** run the generator against `pipeline2-out`'s own `contract-info.json`
-and compare its draft output to the existing, trusted, hand-written
-`vendor-console`/`auditor-gui` `site-actions.js` as ground truth — a contract we already
-have a known-correct answer for is the right first test, before trying it on anything new.
-
-Done condition: generator committed, its four guardrails each covered by a test that
-proves the guardrail actually holds (e.g., a circuit not on the allowlist never appears
-in output; an identity-shaped argument never appears in a generated `inputSchema`), the
-validation-plan comparison run and its differences from the hand-written version written
-up (not silently reconciled), NOTES.md records what it is and isn't safe to do with it.
-
-## Task: Debug endpoint lockdown — gate /api/debug/* behind a disabled-by-default flag
-
-This is the pre-deployment security task from the fork summary (§6.2). It does not depend on the
-spec and can run any night.
-
-Modify api-server so every route under `/api/debug/` — including
-`POST /api/debug/content-store/:recordId/tamper`, which is a deliberate on-demand data-corruption
-primitive — is gated behind an environment variable (`DEBUG_MODE=1`), default OFF. When off, every
-debug route returns 404 (indistinguishable from nonexistent), not 403. Do not delete the routes or
-the tamper primitive itself: the tamper-detection demo depends on it, and reconciliation tests use it.
-
-Add a regression check: with DEBUG_MODE unset, assert every debug route 404s; with it set, assert the
-existing test flow that uses tamper still passes. Update NOTES.md with the exact env var name so the
-human can record demo footage locally with it on, deployed with it off.
-
-Done condition: tests green both modes, committed, NOTES.md documents the flag.
-
 ## Task: Agent identity adapter — agents get keys, roles, nonces like humans
 
 [BLOCKED until the spec gap analysis is merged and the human untags this — build order may change
@@ -238,3 +158,33 @@ committed.
   website" scope option — so Tasks 4/5/6 below shrink from "build a generator/runtime from
   scratch" to "wrap this project's real signed actions using that toolchain," already substantially
   done. See the task headings below and `SPEC-GAP-ANALYSIS.md` §4 for the revised shape.
+- **Contract-aware site-actions generator** — done 2026-12-10, see
+  `pipeline-audit-contract/site-actions-generator/` (`README.md` for what it is/isn't,
+  `VALIDATION.md` for the validation-plan run against `pipeline2-out`'s real
+  `contract-info.json`). All four guardrails hold and are each covered by a passing
+  `node --test` case (13/13 green); the validation run included exactly
+  `get_task_status`/`submit_task`/`disclose_task_details` and excluded all 24 other
+  circuits. **Load-bearing finding, not silently fixed:** a correctly-guardrailed config
+  can still produce `disclose_task_details` as a standalone, model-callable tool — a
+  strictly more exposed capability than the hand-written `auditor-gui` ever offers
+  (which only ever calls the same circuit internally, as a fixed-granularity proof
+  anchor, discarding its disclosed-content return value). See `VALIDATION.md` finding 1.
+  This is why the generator's output is a draft requiring human sign-off, not a thing to
+  wire into `agentTools` unreviewed — see NOTES.md's 2026-12-10 entry for the full
+  "safe/not safe" guidance. Not done: wiring any generated draft into a real site (out of
+  scope — the task was the generator itself, scoped to stop at a reviewable draft).
+- **Debug endpoint lockdown** — done 2026-12-10, see NOTES.md's 2026-12-10 "debug endpoint
+  lockdown" entry. `/api/debug/*` (including the tamper primitive) now gated behind
+  `DEBUG_MODE=1` in `api-server/server.js`, default OFF, bare 404 (not 403) when off.
+  `tests/debug-lockdown.mjs` (new, wired into `run-all.mjs`): 19/19 green proving both
+  postures. `tests/regression.mjs` (the existing tamper/reconciliation flow, sections
+  47/47b) re-run standalone with the flag on: 176/0. **Real environmental blocker hit
+  and fixed, not a regression from this task:** the standalone node's own simulated
+  chain clock had drifted ~11.6 days from wall-clock time (`OutOfDustValidityWindow`
+  mempool rejections) after being left running across many sessions — `podman compose
+  down && up -d` on the whole `standalone.yml` stack (no host volumes, so a true
+  from-genesis reset) fixed it; the documented indexer-crash-loop trap was ALSO hit
+  separately this session (needed `stop`+`rm`, a bare `restart` wasn't enough). NOTES.md
+  recommends — but does not itself add — a fourth "known trap" entry for the clock-drift
+  failure mode; a human should fold that into this file's/NOTES.md §6's trap list on
+  review.

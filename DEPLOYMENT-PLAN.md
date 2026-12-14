@@ -1,0 +1,573 @@
+# DEPLOYMENT-PLAN.md — from this worktree to a public URL
+
+**Scope note, read first:** BACKLOG.md's task brief describes "the three frontends." As of
+this writing only **two** exist and are servable: `vendor-console` and `auditor-gui`. The
+third — the browser-runtime "agent playground" (BACKLOG.md task 6) — is still `[BLOCKED]`
+and has not been built (see NOTES.md's three most recent Agent Log entries, all from
+tonight, all declining tasks 4/5/6 for the same unmet-precondition reason). This plan covers
+the two real frontends in full and notes, in §1, exactly how the third slots into the same
+topology once it exists. This is a documentation mismatch between the task brief and the
+repo's actual state at the time this plan was written, not something silently resolved by
+inventing a third site.
+
+Everything in this plan was checked against the **actually running local stack** in this
+worktree (node :9944, indexer :8088, proof-server :6300 — confirmed healthy before writing
+a word of this plan) and, where noted, against the **real, live Midnight Preview/Preprod
+network endpoints** (hit directly with `curl`, not recalled from training data or guessed —
+see §3). Nothing below is a guess at a URL, port, or API shape; where something couldn't be
+verified, it's in §7 ("Open questions") instead of asserted as fact.
+
+---
+
+## 0. Topology at a glance
+
+```
+Internet
+   │  HTTPS (Caddy/nginx, auto-TLS)
+   ▼
+┌─────────────────────────────────────────────────────────────┐
+│ VPS                                                           │
+│                                                                 │
+│  reverse proxy (443) ──┬─ vendor.example.com  → 127.0.0.1:3200 │
+│                         ├─ auditor.example.com → 127.0.0.1:3100 │
+│                         └─ (no public route to api-server)     │
+│                                                                 │
+│  vendor-console (node, 127.0.0.1:3200) ─┐                       │
+│  auditor-gui    (node, 127.0.0.1:3100) ─┼─► api-server          │
+│                                          │   (node, 127.0.0.1:3000, DEBUG_MODE unset)
+│                                          │        │
+│                                          │        ▼
+│                                          │   midnight-node (127.0.0.1:9944)
+│                                          │   midnight-indexer (127.0.0.1:8088)
+│                                          │   midnight-proof-server (127.0.0.1:6300)
+│                                          │   (podman, standalone.yml — see §4)
+│                                                                 │
+│  scripts/midnight-stack-supervisor.sh (cron/systemd timer)      │
+└─────────────────────────────────────────────────────────────┘
+```
+
+**Key fact that simplifies everything below** (verified by reading the actual browser
+code, not assumed): the browser **never talks to node/indexer/proof-server directly**.
+`vendor-console/public/signing-browser.js` and `site-actions.js` do the Jubjub/Schnorr
+signing client-side (private key never leaves the tab — NOTES.md §5) and POST the signed
+payload to the GUI's own server, which proxies to `api-server`, which is the only process
+that ever opens a connection to the Midnight node/indexer/proof-server. So **node, indexer,
+and proof-server never need a public port** — they stay bound to `127.0.0.1` on the VPS,
+exactly as `midnight-local-dev/standalone.yml` already has them. Only `vendor-console` and
+`auditor-gui` need a public hostname; `api-server` is reachable only from those two
+processes on localhost.
+
+---
+
+## 1. Static hosting of the frontends
+
+### 1.1 What's real today
+
+Two sites, each a plain Node `http` server (`vendor-console/server.js`,
+`auditor-gui/server.js` — no Express, no framework) that does two things:
+  1. Serves its own `public/` directory as static files (HTML/CSS/JS/WASM, all vendored
+     locally under `public/vendor/` — **no CDN dependency**, confirmed by reading
+     `public/index.html`'s import map: every bare specifier resolves to a local
+     `/vendor/...` path).
+  2. Proxies a handful of already-signed, already-built requests to `api-server` (see
+     `proxySubmitTask`/`proxyGetTask` in `vendor-console/server.js`, `proxyAudit` in
+     `auditor-gui/server.js`).
+
+These are **not pure static files on a CDN** — they're "static + thin proxy," exactly as
+the task brief frames it, because of point 2. Two deployment options, in order of
+recommendation:
+
+**Option A (recommended): keep them as Node processes behind a reverse proxy.** Simplest,
+matches what's already built and tested, zero code changes. This is what §2 below walks
+through.
+
+**Option B: split into a real static host (Netlify/Cloudflare Pages/S3) + a separate tiny
+proxy worker.** Possible — the `agentify-website-skill/references/bundle_and_hosting.md`
+reference doc (vendored in this repo, the authoritative source for this, not guessed) has a
+whole section ("Paying for visitors' model calls") on exactly this split for the LLM-router
+proxy case — but it means re-implementing `proxySubmitTask`/`proxyGetTask`/`proxyAudit` as
+Cloudflare Workers or similar. **Not done, not started, parked** — Option A gets a public
+URL with zero new code, which is what an evening allows. Revisit only if Option A's single
+point of failure (api-server's own box) becomes a real problem.
+
+### 1.2 What the proxies must point at
+
+Both GUIs already read this from an env var — **no code change needed, just set it**:
+
+```bash
+# vendor-console/server.js:39, auditor-gui/server.js:40
+API_SERVER_URL=http://127.0.0.1:3000   # api-server, same box, localhost-only
+```
+
+Confirmed live in this session's dry run (§6): with `API_SERVER_URL=http://127.0.0.1:3000`,
+`GET /api/contract-status` on vendor-console successfully proxied through to a real
+deployed contract address.
+
+### 1.3 CORS / CSP — already correct, don't re-derive it
+
+`vendor-console/server.js` and `auditor-gui/server.js` already implement exactly what
+`agentify-website-skill/references/bundle_and_hosting.md`'s "Static hosting" section
+specifies (verified by reading both side by side, not assumed from memory):
+
+- `Access-Control-Allow-Origin: *` on exactly: `agent-manifest.json`, `links.json`,
+  `agent-mcp.json`, `<network>.network.json`, and both `.well-known/nsdeploy*.json` files
+  (see `AGENT_PUBLIC_PATHS` in each `server.js`). **Not** on business endpoints — confirmed
+  by reading `serveStatic()`: the header is only added when `AGENT_PUBLIC_PATHS.has(pathname)`.
+- `Content-Security-Policy: default-src 'none'; script-src blob:; connect-src 'none';
+  worker-src 'none'` on `runtime/sandbox-worker.js` specifically (`WORKER_CSP` constant).
+- Confirmed live in this session's dry run (§6) against the **production bundle**: both
+  headers present, byte-for-byte, via `curl -D -`.
+
+**Nothing to do here except not break it** when moving to a reverse proxy — Caddy/nginx
+must pass these headers through unmodified (default behavior for `reverse_proxy` in Caddy;
+for nginx, don't add a competing `add_header` for the same header name on the same
+location block, or it silently wins over the upstream's).
+
+### 1.4 The third frontend (browser runtime / agent playground) — not built, documented for later
+
+BACKLOG.md task 6 ("Browser runtime") would add a third static site: an entry point that
+instantiates the agent network from the (also not-yet-built) descriptor + identity adapter,
+with a human-usable playground panel. **When it exists**, it slots into this exact same
+topology: another static-+-no-proxy-needed-if-read-only (or thin-proxy, if it needs to call
+`api-server` for anything the existing two don't already cover) site, another subdomain,
+same reverse-proxy pattern. Nothing in §0–§6 of this plan needs to change shape for it —
+just add a third `location`/`reverse_proxy` block. Flagging this explicitly so "the deploy
+topology doesn't scale to three sites" is never a reason to reopen this plan; it already
+does.
+
+---
+
+## 2. Reverse proxy + TLS (recommended: Caddy)
+
+Caddy is recommended over nginx for this evening-sized job purely because of automatic
+Let's Encrypt — zero manual cert handling. Either works; nginx + certbot is a documented,
+equally valid alternative if the VPS already standardizes on nginx.
+
+```caddyfile
+# /etc/caddy/Caddyfile
+vendor.example.com {
+    reverse_proxy 127.0.0.1:3200
+}
+
+auditor.example.com {
+    reverse_proxy 127.0.0.1:3100
+}
+
+# api-server is deliberately NOT given a public hostname here — see §0's
+# "Key fact." If a future need arises to expose it directly (e.g. a
+# third party calling the API without going through a GUI), add a block,
+# but that is a deliberate decision to make then, not a default.
+```
+
+```bash
+sudo apt install -y caddy   # or the vendor's install method for the target distro
+sudo cp Caddyfile /etc/caddy/Caddyfile
+sudo systemctl reload caddy
+```
+
+DNS: two A/AAAA records (`vendor.example.com`, `auditor.example.com`) pointed at the VPS's
+IP, before starting Caddy (Let's Encrypt's HTTP-01 challenge needs them resolvable).
+
+### 2.1 Recommended page-level CSP (not yet implemented in `index.html` — flagged, not applied)
+
+`bundle_and_hosting.md` ("Use HTTPS in production") recommends a page-level CSP for the
+agentified site, with one load-bearing detail: the runtime's Trusted Types policy name is
+`agentify-website` — get this string wrong and the runtime's own DOM writes start failing
+under a CSP that lists Trusted Types policies explicitly. Neither `vendor-console/public/
+index.html` nor `auditor-gui/public/index.html` sets a CSP meta tag or response header
+today (checked both — no `<meta http-equiv="Content-Security-Policy">`, and `serveStatic()`
+only sets the header for `runtime/sandbox-worker.js`, never `index.html`). Recommended,
+**not applied this session** (changing response headers for every page is a product
+decision — whether the LLM router domain and any future partner origins are correctly
+enumerated in `connect-src`/`frame-src` needs a human to check in a real browser per
+`bundle_and_hosting.md`'s own "Mounting" section checklist, not something to ship blind in
+an overnight autonomous pass):
+
+```
+Content-Security-Policy: require-trusted-types-for 'script'; trusted-types agentify-website;
+  default-src 'self'; connect-src 'self' https://api.otari.ai; frame-src 'self'
+```
+
+(`https://api.otari.ai` because that's the configured `llm_router.base_url`/`byok_router`
+in both `agent-manifest.json`s — confirmed by reading them, not guessed. If a partner site
+is ever linked in, its origin needs adding to `connect-src`/`frame-src` too, per
+`bundle_and_hosting.md`'s "Mounting" section.)
+
+---
+
+## 3. Hosted node/VPS topology for the Midnight stack — and the testnet alternative
+
+### 3.1 Option A: self-hosted standalone devnet on the VPS (what's running tonight)
+
+`midnight-local-dev/standalone.yml` (the file this worktree's running stack actually uses —
+confirmed against live `podman ps`: image tags `midnightntwrk/midnight-node:0.22.3`,
+`midnightntwrk/indexer-standalone:4.0.1`, `midnightntwrk/proof-server:8.0.3` match this file
+exactly, not `pipeline-audit-contract/counter-cli/standalone.yml`, which uses different,
+random host ports and is the unrelated template example's own copy) has **no host
+volumes** — every container's state lives in its own writable layer. This means:
+
+- It's trivially reproducible on a fresh VPS: `podman compose -f standalone.yml up -d`,
+  wait for all three healthchecks, done.
+- It's also trivially **wiped** by any `stop && rm` — which is both the known indexer-
+  crash-loop fix (§5) and the known "node clock drifted, DUST validity window rejects
+  everything" fix (NOTES.md, 2026-12-10) for this exact stack.
+- **This is a throwaway devnet with no real economic value** (checkpoint.md: every wallet
+  seed this project generates backs a test identity with no real value) — correct and
+  expected for a hackathon demo, wrong for anything claiming to be a production ledger.
+  Judges clicking around a public URL backed by this topology are looking at a private
+  chain this VPS alone controls, not a shared network. That's an acceptable, honestly-
+  described demo posture for this contest; it is **not** "deployed to Midnight" in the
+  sense a reader might assume from the phrase.
+
+Resource note for VPS sizing: `proof-server:8.0.3` does real PLONK proof generation per
+circuit call (~20-30s observed, NOTES.md §5) — budget at least 4 vCPU / 8GB RAM; this was
+not re-benchmarked on constrained hardware this session (flagged, not measured — see §7).
+
+### 3.2 Option B: a real testnet — Preprod is DECOMMISSIONED, use Preview
+
+The repo's own committed docs (`pipeline-audit-contract/README.md`, `MIGRATION_GUIDE.md`,
+`counter-cli/src/config.ts`) describe **Preprod** as "recommended for getting started," with
+a faucet at `https://faucet.preprod.midnight.network` and endpoints `rpc.preprod.midnight.
+network` / `indexer.preprod.midnight.network`. **This session verified directly against the
+live endpoints (curl, not recalled) and found this is now wrong:**
+
+```
+$ curl https://rpc.preprod.midnight.network/health
+{"error":"ENDPOINT_DECOMMISSIONED","message":"rpc.preprod.midnight.network has been
+decommissioned. Midnight preprod RPC is provided by Blockfrost at
+https://rpc.midnight-preprod.blockfrost.io. Requests require a Blockfrost project_id token."}
+
+$ curl -X POST https://indexer.preprod.midnight.network/api/v4/graphql -d '{"query":"{__typename}"}'
+{"errors":[{"message":"indexer.preprod.midnight.network was decommissioned on 2026-10-09.
+The Midnight indexer is now provided by Blockfrost. ..."}]}
+```
+
+**Preprod's RPC and indexer were decommissioned 2026-10-09** and now require routing through
+Blockfrost with a Blockfrost `project_id` token — a real, separate account-provisioning step
+this plan cannot complete unattended (needs a human to sign up at Blockfrost). **This is a
+genuine, dated finding, not a guess** — the error message itself is the primary source.
+
+**Preview is alive and responding correctly**, verified the same way:
+
+```
+$ curl https://rpc.preview.midnight.network/health
+{"peers":13,"isSyncing":false,"shouldHavePeers":true}
+
+$ curl -X POST https://indexer.preview.midnight.network/api/v4/graphql -d '{"query":"{__typename}"}'
+{"data":{"__typename":"Query"}}
+```
+
+**Recommendation: if a real testnet deployment is wanted, target Preview, not Preprod**,
+until/unless a Blockfrost project_id is provisioned for Preprod. Concretely, for
+`api-server`:
+
+```bash
+MIDNETWORK_NETWORK=preview
+MIDNIGHT_NODE=wss://rpc.preview.midnight.network      # confirm wss:// vs https:// scheme against the SDK's own expectations -- see §7, not independently verified this session
+MIDNIGHT_INDEXER_HTTP=https://indexer.preview.midnight.network/api/v4/graphql
+MIDNIGHT_INDEXER_WS=wss://indexer.preview.midnight.network/api/v4/graphql/ws
+MIDNIGHT_PROOF_SERVER=<self-hosted, see below>
+```
+
+The proof server is **not** hosted remotely by the network — `MIGRATION_GUIDE.md:512`
+confirms Preprod/Preview deployments still run a **local** proof server (indexer and node
+are remote, proof server isn't); `counter-cli/proof-server-preprod.yml` is the committed
+Docker config for exactly this, already in this repo, unmodified.
+
+Funding on Preview: same mechanism as Preprod (`registerForDustGeneration` in
+`api-server/midnight-client.js` is network-agnostic), but there is **no pre-funded genesis
+seed** like the local devnet's `0x0...001` default. A real wallet seed needs real tNight
+from a faucet — **this session did not locate or verify a Preview-specific faucet URL**
+(only confirmed `https://faucet.preview.midnight.network` returns HTTP 200, i.e. the page
+exists; did not attempt to actually request funds, which would need a real address and is a
+one-time manual step for whoever stands this up, not scriptable here). Flagged in §7.
+
+### 3.3 The `additionalFeeOverhead` flag — read this before trusting any cost number
+
+Per the task brief: **the fee-overhead constant in the client is a hardcoded guess never
+verified off local devnet.** Concretely, `api-server/midnight-client.js:360` (and the dead
+code at `midnight-client-back.js:233`) hardcodes:
+
+```js
+costParameters: {
+    additionalFeeOverhead: 300_000_000_000_000n,
+    feeBlocksMargin: 5,
+},
+```
+
+`cost-model.md`'s own "`additionalFeeOverhead` finding" (§"The additionalFeeOverhead
+finding", lines 122-155) already documents that **every measured fee on local devnet lands
+within ~10% of exactly this constant**, meaning the measured "per-circuit cost" is almost
+certainly dominated by this client-side number, not a protocol-computed fee curve that's
+been independently isolated. **Everything downstream of this number inherits the same
+caveat — flagging each one explicitly, since the task brief asks to "flag everything this
+assumption touches":**
+
+- `api-server/commit-flush.js:69`'s `ESTIMATED_FLUSH_FEE_SPECKS` default (300 trillion raw
+  units) — the DUST-sufficiency decision rule for whether a batched flush should fire now
+  or wait, used every time `dust-policy.js` runs. Wrong on a network where the real fee
+  differs meaningfully from this guess, it either flushes too eagerly (wasting DUST on
+  under-filled batches) or waits when it didn't need to.
+- Every number in `cost-model.md`'s "Extrapolation: cost at scale" table (§"Extrapolation,"
+  the ~0.587 DUST/maintenance-event, ~58,727 DUST/100k-events figures) — explicitly caveated
+  in that file already as "extrapolating a client-configuration-dominated number, not a
+  verified protocol fee curve," carried forward here rather than re-derived.
+- Any VPS/testnet capacity-planning number this deployment plan might otherwise have stated
+  ("budget N DUST/month") — **deliberately not stated anywhere in this plan**, because it
+  would just be the local-devnet number wearing a production costume. The honest version:
+  **re-measure `additionalFeeOverhead`'s real-world behavior on Preview (§3.2) before
+  budgeting DUST for any non-devnet deployment** — `tests/cost-model.mjs` already exists and
+  does exactly this measurement; it has simply never been pointed at a network other than
+  the local standalone devnet (confirmed by its own file header, not re-read in full this
+  session — see §7 if this needs re-verifying before someone acts on it).
+- The block-capacity ceiling documented in `docs/midnight-context/02-toolchain.md` ("this
+  devnet cannot deploy a contract with more than 11 IMPURE circuits") is a **separate**
+  constant (`ledger-parameters-config.json`'s `limits.block_limits`), not the same thing as
+  `additionalFeeOverhead` — but it's the same class of "local-devnet-config masquerading as
+  protocol truth" risk, so flagging it alongside: this contract is at exactly 11 circuits
+  today (confirmed via `contract/src/pipeline2-out/compiler/contract-info.json`'s own
+  circuit list), zero headroom, on THIS devnet's config. A hosted VPS running its own fresh
+  standalone stack inherits whatever block-limit default ships in `midnight-node:0.22.3`'s
+  image — **not independently re-confirmed as identical to this worktree's long-running
+  node this session** (the config file's current values weren't re-read; NOTES.md/
+  02-toolchain.md's entry is from 2026-12-07 against a node that had been running a while,
+  not necessarily the image's shipped default). Flagged in §7.
+
+---
+
+## 4. `DEBUG_MODE=off` deployed config
+
+Already built and tested (commit `44425f8`, "Gate /api/debug/* behind DEBUG_MODE=1,
+default off"). **Nothing to build here — just set the env correctly and confirm it's
+*unset*, not set to a falsy string**, on every box running `api-server`:
+
+```bash
+# Deployed systemd unit / env file: DO NOT set DEBUG_MODE at all.
+# unset DEBUG_MODE    <- correct
+# DEBUG_MODE=0        <- WRONG, server.js only checks `!== '1'`, true either way,
+#                        but an explicit var in an env file is one accidental
+#                        `DEBUG_MODE=1` edit away from exposing the tamper primitive.
+#                        Omit the line entirely.
+```
+
+Verified this session (§6): the production bundle, started with `env -u DEBUG_MODE`,
+printed `DEBUG_MODE=unset -- /api/debug/* routes 404 (deployed-safe default)` at startup
+and returned a bare 404 (not 403) for `GET /api/debug/circuit-calls` — indistinguishable
+from a route that was never defined, per the lockdown task's own design intent.
+
+**What this means for the deployed posture concretely:** the content-store tamper
+primitive, the reconciliation manual-trigger, and the circuit-call/commit-queue/shared-
+cache introspection endpoints are **all unreachable** on a judge-facing public URL. The
+demo's tamper-then-reconciliation-catches-it beat (NOTES.md §8, "the money shot") **must be
+filmed locally with `DEBUG_MODE=1`**, not on the deployed box — this is explicitly the
+intended split (NOTES.md "Record demo footage locally with `DEBUG_MODE=1` set; deploy with
+it unset"), not a limitation this plan is working around.
+
+---
+
+## 5. Health check + supervisor script
+
+Built: `pipeline-audit-contract/scripts/midnight-stack-supervisor.sh`. Checks all six
+processes (node, proof-server, indexer, api-server, vendor-console, auditor-gui) via their
+real health endpoints, and implements the two-step indexer-crash-loop fix from NOTES.md/
+`docs/midnight-context/02-toolchain.md`'s "Known issues" — **light restart first** (`podman
+restart midnight-indexer`, which recovered the indexer in under a minute in the 2026-12-07
+recurrence), **escalating to a full stop+rm+recreate** only if the light fix doesn't bring
+`/ready` back within `RESTART_GRACE_SECS` (default 45s), exactly matching the documented
+"try the plain restart first; only reach for the data-wipe fix if a plain restart alone
+doesn't bring `/ready` back to 200" guidance.
+
+**Deliberately does NOT auto-recover node/proof-server** — the other documented trap (node
+clock drift → `OutOfDustValidityWindow`, NOTES.md 2026-12-10) needs a full-stack recreate,
+which is safe on THIS project's volume-less `standalone.yml` but is a bigger blast radius
+than restarting one container; the script alerts (exit 1, logged) rather than acting
+unattended on a cron with no one watching. A human decides whether to run the full
+`podman compose -f standalone.yml down && up -d` — the exact command is in the script's own
+header comment.
+
+**Verified working this session** against the live stack (§6): all six checks reported OK,
+`exit 0`.
+
+Install as a cron job (simplest) or a systemd timer:
+
+```bash
+# crontab -e
+*/2 * * * * /opt/pipeline-audit-contract/scripts/midnight-stack-supervisor.sh >> /var/log/midnight-supervisor.log 2>&1
+```
+
+### 5.1 systemd units (recommended for api-server/vendor-console/auditor-gui themselves)
+
+Not built this session (the supervisor script above checks health; it doesn't itself start
+or manage the three Node processes — flagged, not silently assumed). A minimal unit per
+service, so the supervisor script's "restart via systemd if units are installed" comment has
+something real to call:
+
+```ini
+# /etc/systemd/system/pipeline-api-server.service
+[Unit]
+Description=Pipeline Audit api-server
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/pipeline-audit-contract/api-server
+Environment=PORT=3000
+Environment=HOST=127.0.0.1
+# DEBUG_MODE intentionally absent -- see §4
+EnvironmentFile=/etc/pipeline-audit/api-server.env   # WALLET_SEED, MIDNIGHT_* overrides -- see §3; chmod 600, root-owned, never committed
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Repeat for `vendor-console` (`GUI_PORT=3200`, `API_SERVER_URL=http://127.0.0.1:3000`) and
+`auditor-gui` (`GUI_PORT=3100`, same `API_SERVER_URL`). `systemctl enable --now` all three,
+`systemctl daemon-reload` after adding.
+
+---
+
+## 6. Artifact bundle + local production-mode dry run — RESULTS
+
+### 6.1 What was built
+
+`pipeline-audit-contract/scripts/build-release.mjs` — assembles a pruned, secret-free copy
+of `api-server/` + `vendor-console/` + `auditor-gui/` + the compiled contract artifacts
+(`contract/src/pipeline2-out/{compiler,contract,keys,zkir}`) under `dist/release/`
+(gitignored — `dist/` was already in `.gitignore` before this task). Excludes every
+test/inspect/backup file (`test-*.mjs`, `inspect-*.js`, `*-back.js`, `*.old`, `*-output.
+txt`, runtime state dirs) and refuses to ship any real `.env` (only `*.env.example`).
+
+**Honest limitation, stated plainly, not buried:** `node_modules` is **symlinked**, not
+reinstalled from a lockfile, for this dry run — proven correct, not assumed, by discovering
+and fixing a real resolution bug this way (see below). This proves the pruned *source*
+layout boots correctly; it does **not** independently re-prove `npm install` portability on
+a fresh machine. The real VPS runbook step is a genuine `npm ci --omit=dev --legacy-peer-
+deps` run on the target host (§6.3) — a symlink can't cross machines anyway, so this was
+never going to be the same operation.
+
+### 6.2 A real bug the dry run found and fixed (not a pre-existing repo bug — a bug in this task's own first draft)
+
+First version of `build-release.mjs` symlinked only the **workspace root** `node_modules`
+into each service. Running the bundle failed immediately:
+
+```
+CompactError: Version mismatch: compiled code expects 0.16.0, runtime is 0.15.0
+```
+
+Root cause, confirmed by inspection (not guessed): this is an npm workspace where **two**
+packages carry their own *local* `node_modules` override for a version-conflicting
+dependency — `api-server/node_modules` (wallet-sdk-* packages + `uuid`, a different
+version than the hoisted root's) and `contract/node_modules`
+(`@midnight-ntwrk/compact-runtime@0.16.0`, vs the root's pinned `0.15.0`) — the exact same
+version-skew class NOTES.md already documents for `ledger-v8` duplicates, just hitting a
+different package this time, triggered specifically by my own build script's naive
+symlinking rather than being a bug anyone had hit before. **Fixed** (current
+`build-release.mjs`): each service's own local `node_modules` is symlinked first, with a
+separate root-level fallback symlink one directory up, replicating the exact resolution
+order Node already uses in the unbundled source tree. Confirmed by direct `require.resolve`
+check after the fix: resolves to `contract/node_modules/@midnight-ntwrk/compact-runtime`
+(0.16.0), matching `contract-info.json`'s own `"runtime-version": "0.16.0"`.
+
+### 6.3 Dry run — what was actually run, against the real live local stack, no mocks
+
+```bash
+cd pipeline-audit-contract
+node scripts/build-release.mjs
+cd dist/release/api-server
+env -u DEBUG_MODE PORT=3000 HOST=127.0.0.1 \
+    DEPLOYED_ADDRESS_FILE=$PWD/../deployed-address.json \
+    node server.js
+```
+
+Startup log (excerpted, real, not fabricated):
+
+```
+🔎 Checking for a previously-deployed contract...
+ℹ️  No reusable deployment found; a fresh deploy will be required.
+🔐 Loading wallet from seed...
+⏳ Waiting for wallet sync to complete...
+✅ Wallet fully synced
+🔧 Checking DUST registration...
+✅ Dust already available (1250000000000000000000000 DUST)
+✅ Midnight client ready!
+🚀 Pipeline Audit API listening on http://127.0.0.1:3000
+DEBUG_MODE=unset -- /api/debug/* routes 404 (deployed-safe default)
+✅ Startup complete.
+```
+
+Checks run against the live production-mode process:
+
+| Check | Command | Result |
+|---|---|---|
+| Health | `curl http://127.0.0.1:3000/health` | `{"status":"ok",...}` |
+| Debug lockdown | `curl -o /dev/null -w '%{http_code}' .../api/debug/circuit-calls` | `404` |
+| Real deploy | `curl -X POST .../api/deploy` | `{"success":true,"address":"bd28d9ba..."}` — real on-chain transaction, real proof-server/indexer round trip |
+| vendor-console static | `curl .../` (port 3200, from the bundle) | `200` |
+| auditor-gui static | `curl .../` (port 3100, from the bundle) | `200` |
+| CORS on `agent-manifest.json` | `curl -D -` | `Access-Control-Allow-Origin: *` present |
+| CSP on `runtime/sandbox-worker.js` | `curl -D -` | exact policy string present, matches §1.3 |
+| WASM MIME | `curl -D -` on `.wasm` | `application/wasm` |
+| Proxy chain | `curl .../api/contract-status` via vendor-console (3200) → api-server (3000) | returns the real deployed address |
+| Supervisor script | `bash scripts/midnight-stack-supervisor.sh` | all 6 checks `OK`, `exit 0` |
+
+**Full smoke test** (not just connectivity — a genuine multi-party flow through every
+signed circuit, run via `scripts/seed-demo.mjs` pointed at the production-bundle's running
+`api-server` over HTTP): bootstrapped ADMIN, onboarded 2 auditors + 1 HR role, approved
+vendors as contractors, submitted maintenance tasks — **each one a real Schnorr-signed
+payload, a real PLONK proof generated by the bundled `contract/src/pipeline2-out/keys/*`
+artifacts, and a real on-chain transaction**, all while `DEBUG_MODE` was unset the entire
+time. This is the done condition's "verify it serves and passes its smoke test with
+DEBUG_MODE unset," satisfied against the real stack, not mocked.
+
+**PASSED.** The two real frontends + api-server, as a pruned production bundle with debug
+routes locked down, boot and serve correctly on localhost.
+
+---
+
+## 7. Open questions (not guessed — logged per CLAUDE.md rule 4)
+
+1. **Scheme for `MIDNIGHT_NODE` against Preview (`wss://` vs `https://`)** — this session
+   confirmed `https://rpc.preview.midnight.network/health` responds over plain HTTPS, but
+   `api-server/midnight-client.js`'s `CONFIG.node` is consumed as a `relayURL` by
+   `WalletFacade.init`'s `configuration.relayURL: new URL(CONFIG.node)` — whether that
+   expects `wss://` (matching the local devnet's `ws://localhost:9944` convention) or
+   `https://` against a real network was not verified this session (would need either a
+   real funded Preview wallet seed to test a real connection, or a source/SDK-level check
+   this task didn't reach). **Do not guess the scheme before trying it** — verify via
+   `/midnight-verify:verify` or a real connection attempt before depending on it.
+2. **Preview faucet — page exists, funding flow not exercised.** `https://faucet.preview.
+   midnight.network` returns HTTP 200; this session did not attempt an actual funding
+   request (would commit a real address to a real faucet request, which felt like the wrong
+   thing to do unattended for a page never visited in a browser this session).
+3. **`additionalFeeOverhead`'s real value on Preview — not re-measured.** §3.3 explains why
+   the local-devnet number can't be trusted off-devnet; `tests/cost-model.mjs` is the tool
+   that would re-measure it, never pointed at a non-devnet network. Needs a funded Preview
+   wallet (see #2) before it can run.
+4. **Block-limit ceiling (11 impure circuits) — not re-confirmed against a fresh
+   `midnight-node:0.22.3` image's shipped default**, only against this worktree's
+   already-running node (`docs/midnight-context/02-toolchain.md`'s 2026-12-07 entry). A
+   fresh VPS pull of the same image tag should, in principle, ship the same config — not
+   independently re-checked this session via `podman exec ... cat /res/dev/ledger-
+   parameters-config.json` against a freshly-pulled container.
+5. **Proof-server/VPS sizing** — "4 vCPU / 8GB RAM" in §3.1 is a reasonable floor given the
+   observed ~20-30s per-circuit proving time on whatever hardware this worktree's host
+   actually is, **not a benchmarked VPS recommendation** — this session did not provision or
+   test against an actual constrained VPS.
+
+---
+
+## 8. Done-condition checklist
+
+- [x] `DEPLOYMENT-PLAN.md` covering static hosting of the frontends + what the proxies point at
+- [x] Hosted node/VPS topology for the Midnight stack
+- [x] Documented testnet path, with the fee-overhead assumption flagged everywhere it touches
+- [x] `DEBUG_MODE=off` deployed config (already built; confirmed correct, not re-built)
+- [x] Automated health check + indexer-crash-loop restart procedure, as a supervisor script
+- [x] TLS plan + what debug-endpoint lockdown means in the deployed posture
+- [x] Production-mode artifact bundle built (`scripts/build-release.mjs`)
+- [x] Dry run: bundle serves + passes its smoke test with `DEBUG_MODE` unset, verified
+      against the real local stack, no mocks
+- [ ] Actual public deployment — explicitly **not attempted**, per this task's own
+      instructions (no push/remote/clone from this worktree)

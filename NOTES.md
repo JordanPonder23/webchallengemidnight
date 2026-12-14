@@ -273,3 +273,572 @@ explicitly-scoped BACKLOG task, queued early, thoroughly documented.
 
 Not yet done: the generator itself (task is queued, not started). Tasks 4/5/6/8 in
 BACKLOG.md still haven't had their own go-ahead conversation.
+
+### 2026-12-10 — Overnight loop: built the contract-aware site-actions generator
+
+Took the queued "Contract-aware site-actions generator" task from BACKLOG.md (human had
+explicitly pre-authorized starting it any night, not blocked on anything). Environment
+note, not a blocker: this worktree has no `PROJECTCONTEXT.md` at its root, though the
+task brief and `BACKLOG.md`'s own "Operating notes" both say one should exist for the
+loop's preflight. This session's own NOTES.md + README.md had everything needed, so
+work proceeded; flagging the missing file in case the loop's actual preflight check
+(not exercised by this interactive dispatch) would otherwise fail.
+
+**Built:** `pipeline-audit-contract/site-actions-generator/` — a small, dependency-free
+Node/ESM CLI (`generate.mjs`) plus a library (`lib/`) that reads a compiled contract's
+`contract-info.json` and a human-authored allowlist config, and writes a draft
+`site-actions.generated.js` + an unwired `circuit-bridge.generated.js` stub + an
+`agent-manifest.fragment.json` + a `generator-report.json`. Full design rationale and
+usage: its own `README.md`. All four guardrails from the task brief are enforced in
+`lib/guardrails.mjs`:
+
+1. Allowlist opt-in only, **plus** a second, independent heuristic
+   (`lib/identity-circuit-heuristic.mjs`) that rejects any allowlisted circuit whose name
+   looks role-management-shaped (matches `bootstrap|onboard|identity|admin|role|access|
+   approve|propose|contractor`) unless the config also sets `confirmIdentityCircuit:
+   true` — being in the allowlist alone is deliberately not enough for those.
+2. `effect` and `description` are read verbatim from config; missing/invalid either one
+   rejects the circuit outright. No code path ever looks at a circuit's argument shape
+   to guess `effect`.
+3. `lib/identity-args.mjs` strips `pubKeyX`/`pubKeyY`/`sigRx`/`sigRy`/`sigS`/`nonce` by
+   name (case/underscore-insensitive), unconditionally, even when only one of the six is
+   present — not gated on the full signed-call shape appearing. A signed circuit gets a
+   `party` argument instead (enum left for a human to fill in from the real wallet list).
+4. An `irreversible` circuit needs a `precheckCircuit` named in config that is itself
+   allowlisted with `effect: "read"` and really exists in `contract-info.json` — any of
+   those failing rejects the tool rather than generating it anyway.
+
+**Tests:** `site-actions-generator/test/guardrails.test.mjs`, `node --test` (built-in
+runner, no new dependency) — 13 tests, one or more per guardrail against a synthetic
+contract, plus one asserting no generated output ever contains a generic
+call-any-circuit dispatch surface. All 13 pass.
+
+**Validation run** (the actual point of the exercise): ran the generator against the
+real, committed `pipeline-audit-contract/contract/src/pipeline2-out/compiler/
+contract-info.json` with a new config, `site-actions-generator/config/pipeline2.config.json`,
+allowlisting only `getTaskStatus` (read), `submitTask` (irreversible, precheck
+`getTaskStatus`), and `discloseTaskDetails` (irreversible, precheck `getTaskStatus`) —
+deliberately leaving every identity/admin circuit and internal `*Pure` helper out of the
+allowlist entirely, same posture as the hand-written sites. Output committed under
+`site-actions-generator/out/pipeline2/`. Full comparison against the hand-written
+`vendor-console`/`auditor-gui` `site-actions.js` is in `site-actions-generator/
+VALIDATION.md`, written up rather than silently reconciled, per the task's own done
+condition. Headline finding, **the one a future human must not skip**: a config that
+satisfies all four guardrails on paper still produced `disclose_task_details` as a
+standalone, model-callable tool — strictly more exposed than anything the hand-written
+`auditor-gui` actually does with the same circuit (which only ever calls
+`discloseTaskDetails` internally, as a fixed-granularity `Role.AUDITOR` proof anchor via
+`api-server/server.js`'s `proveAuditorViaDisclose`, discarding its disclosed-content
+return value). Other real, smaller differences recorded in `VALIDATION.md`: the
+generated `submit_task` exposes `rand`/`measurementsHash` directly (the hand-written one
+derives both client-side and never shows them to the model); the generated
+`get_task_status` would hit the real on-chain circuit (~20-30s, confirmed in
+`pipeline2.compact`: `return taskCommitments.lookup(disclose(taskId))`) where the
+hand-written `check_task_status` reads the off-chain content store instead.
+
+**What is and isn't safe to do with this generator, for the next person:**
+
+- Safe: running it read-only against any contract's `contract-info.json` plus a new
+  config to get a draft to review. Nothing it writes is wired into any running
+  `agentTools` list — every `execute()` in its output calls an unwired stub that throws.
+- Safe: using its guardrail *mechanism* (the allowlist/effect/strip/precheck checks in
+  `lib/guardrails.mjs`) as a reference for hand-reviewing a brand-new contract's own
+  config before writing one.
+- **Not safe:** treating "the generator accepted this config and produced output" as
+  equivalent to "this tool is safe to ship." `VALIDATION.md` finding 1 is a concrete,
+  real counterexample on this exact contract — a human still has to ask, per tool,
+  whether the *capability* itself (not just its schema) matches what the product
+  actually intends to expose, which the four guardrails do not and cannot check.
+- **Not safe:** wiring any `*.generated.js` output directly into a real site's
+  `agent-manifest.json` without first implementing `circuit-bridge.generated.js`'s
+  stubs and deciding, per tool, whether to ship it at all (see `README.md`'s usage
+  section, step 4, and `VALIDATION.md`'s three non-reconciled differences).
+- Not touched / explicitly out of scope, per the task brief: no dynamic
+  `website_call_circuit(name, args)` tool was built, considered, or left half-built
+  anywhere in this design — confirmed by its own test (`test/guardrails.test.mjs`, "no
+  generated output ever contains a generic call-any-circuit dispatch surface").
+
+Not yet done: actually wiring a reviewed, human-finished draft into either real site's
+`agentTools` — that was never this task's scope (the brief stops at "a human reviews
+its draft," which is what's delivered). Tasks 4/5/6/8 in BACKLOG.md still haven't had
+their own go-ahead conversation; this task was the one explicitly pre-authorized to run
+without one.
+
+### 2026-12-10 — Overnight loop: debug endpoint lockdown (fork summary §6.2)
+
+Took the pre-authorized, not-blocked "Debug endpoint lockdown" task from BACKLOG.md.
+Same missing-`PROJECTCONTEXT.md` environment note as the generator task above (not a
+blocker, this file + README.md had everything needed).
+
+**The exact env var, for the human recording demo footage:** `DEBUG_MODE`. Unset (the
+default) → every `/api/debug/*` route 404s. Set to the literal string `1` → every
+`/api/debug/*` route, including the content-store tamper primitive, works exactly as
+before. **Record demo footage locally with `DEBUG_MODE=1` set; deploy with it unset.**
+Nothing else changes shape — the routes, their paths, their behavior, and the tamper
+primitive itself are all untouched; only reachability is gated.
+
+**Built:**
+- `pipeline-audit-contract/api-server/server.js`: one new `app.use('/api/debug', ...)`
+  middleware, registered immediately after the logging middleware (before any route,
+  including every existing `/api/debug/*` handler further down the file) — checks
+  `process.env.DEBUG_MODE === '1'`; if not, `res.status(404).end()` and never calls
+  `next()`. A bare 404, not 403 — matches the task brief's "indistinguishable from
+  nonexistent" requirement; a prober gets nothing that confirms the surface exists.
+  Also added one startup log line reporting the flag's state (ON — dev/demo only — or
+  unset — deployed-safe default) so a human eyeballing server logs can confirm posture
+  at a glance without hitting a route.
+- `pipeline-audit-contract/tests/lib/spawn-server.mjs`: `spawnFreshServer()` gained a
+  `debugMode` option, **defaulting to `true`**. Deliberate: nearly every existing live
+  suite that uses this helper (`regression.mjs`, `three-party.mjs`, `derived-cache.mjs`,
+  `shared-cache.mjs`, `seed-demo.mjs`, `queue-batch-test.mjs`, `mixed-load-test.mjs`,
+  `cost-model.mjs`, `scale-test.mjs`, the `measure-*.mjs` scripts) reads `/api/debug/*`
+  routes and would otherwise all need editing just to keep working post-lockdown. With
+  the default on, none of them needed to change. `debugMode: true` sets the spawned
+  child's `DEBUG_MODE=1`; `debugMode: false` **deletes** `DEBUG_MODE` from the child's
+  env rather than setting it to `'0'` — the negative case this task asks for is
+  literally "unset," not "set to a falsy string," and the gate in server.js only ever
+  checks for unset vs the literal `'1'`.
+- `pipeline-audit-contract/tests/debug-lockdown.mjs` (new): the regression check the
+  task brief asks for. Spawns a fresh disposable server with `debugMode: false` and
+  asserts all seven current `/api/debug/*` routes (the five GETs, `POST
+  /api/debug/reconciliation/run-now`, and `POST
+  /api/debug/content-store/:recordId/tamper`) return exactly 404. Then spawns a second
+  fresh server with `debugMode: true` and asserts the same seven routes are reachable
+  again (status !== 404 — the tamper route on a never-written recordId legitimately
+  500s, which is itself the proof the real handler ran rather than the gate; `GET
+  /api/debug/content-store/:recordId/history` returns `{ history: [] }` cleanly instead
+  since `getHistory` never throws on a missing recordId), plus a tighter 200-exact check
+  on the five read-only GETs. Deliberately does NOT re-prove the tamper/reconciliation
+  behavior itself — that's `regression.mjs`'s job (sections 47/47b) and duplicating it
+  here would just be slower, not more correct.
+- `pipeline-audit-contract/tests/run-all.mjs`: wired `runDebugLockdownSuite()` in right
+  after the main `regression.mjs` run (own disposable port, own two server spins) and
+  folded its pass/fail counts into the final tally.
+
+**Verified green, both postures, against a real local stack** (node :9944, indexer
+:8088, proof-server :6300 — no mocks):
+- `node tests/debug-lockdown.mjs` standalone: **19 passed, 0 failed** — every
+  `/api/debug/*` route 404s with `DEBUG_MODE` unset, and is reachable again with it set
+  to `1`.
+- The full `tests/regression.mjs` suite (the "existing test flow that uses tamper" the
+  task brief names — sections 47/47b are specifically the reconciliation-detects-tamper
+  flow) run standalone against a fresh disposable server with `debugMode: true` (the
+  `spawnFreshServer` default): **176 passed, 0 failed**, including both tamper sections.
+
+**A real environmental blocker hit and fixed along the way, logged here per this file's
+own "cold-start everything, don't trust inherited state" rule — NOT a code regression
+from this task's own changes:** the first regression run deploy-failed 3/3 times with
+a generic `"Transaction submission error"`, cascading into every later check also
+failing with `"Contract not deployed"`. Traced past the generic error (the server's own
+`mapCircuitError` drops the real `cause`) to `podman logs midnight-node`:
+
+```
+dust actions out of TTL range ctime=Timestamp(1795879452) tblock=Timestamp(1796879958) grace_period=Duration(10800)
+🚫 Rejected transaction ... from mempool: Transaction Error: Malformed(MalformedError::OutOfDustValidityWindow)
+```
+
+`tblock` (the node's own block timestamp) was ~11.6 days ahead of `ctime` (the wallet's
+real wall-clock request time) — far outside the 3-hour DUST validity grace period. Root
+cause: `midnight-node`/`midnight-proof-server` had both been `CREATED` 11 days ago per
+`podman ps` and never fully recreated across however many stop/restart cycles this
+worktree has seen (only `midnight-indexer` had been getting restarted/wiped per the
+documented crash-loop trap) — the standalone dev node's own simulated chain clock had
+drifted that whole 11 days ahead of real time. **Not the documented indexer-crash-loop
+trap** (that's a separate, also-real issue also hit this session — `midnight-indexer`
+was crash-looping every ~30s on `"pool timed out while waiting for an open connection"`,
+fixed the conventional documented way, `podman restart midnight-indexer` alone wasn't
+enough, had to `podman stop`+`rm` it so compose recreated it with a clean internal
+sqlite rather than reusing the exhausted one) — this is a second, previously
+undocumented environmental trap, specific to how long this standalone node/proof-server
+pair had been left running across sessions. **Fix:** `podman compose -f standalone.yml
+down` then `up -d` for the WHOLE stack (proof-server + indexer + node have no host
+volumes in `standalone.yml` — fully ephemeral, so this is a true from-genesis reset,
+safe to do), which re-anchors the chain's clock to real current time. The second
+regression run, against the freshly-reset stack, is the 176/0 result reported above.
+**Recommend adding this as a fourth known trap in NOTES.md §6/BACKLOG's operating
+notes** (not done here — that section says "known environmental traps, verified by
+prior sessions," and editing the authoritative list on the strength of one session's
+finding felt like it deserved a human look first, rather than silently folding it in):
+if `/api/deploy` (or any first on-chain write) fails with a generic `"Transaction
+submission error"`/`"Contract not deployed"` cascade, check `podman logs midnight-node`
+for `OutOfDustValidityWindow` before assuming the indexer crash-loop or a code
+regression — if present, a full `podman compose down && up -d` of the whole
+`standalone.yml` stack (not just restarting the indexer) is the fix, and it's safe
+precisely because nothing in that compose file is volume-backed.
+
+**What's NOT done:** no change to NOTES.md §6/BACKLOG.md's "known environmental traps"
+list itself (see the recommendation above — flagged, not silently applied). No change
+to `.gitignore` for `tests/.tmp/*.sqlite-wal`/`-shm` sidecar files `spawnFreshServer()`'s
+`stop()` doesn't currently clean up on every path (noticed while verifying `git status`
+stayed clean before committing — manually removed the leftover scratch directory this
+session's own test runs produced rather than editing `.gitignore`, since that was a
+pre-existing gap this task didn't cause and cleaning it up felt like scope creep beyond
+what was asked). Tasks 4/5/6/8 in BACKLOG.md still haven't had their own go-ahead
+conversation — untouched.
+
+### 2026-12-10 — Overnight loop: Agent identity adapter task, declined to build
+
+Was handed "Agent identity adapter" (BACKLOG.md task 4) as tonight's task. Checked
+first per this file's own rule and BACKLOG.md's Operating notes ("`[BLOCKED]`/
+`[REQUIRES-GO-AHEAD]` tagged headings are skipped by the orchestrator without invoking
+the agent... Untag to unlock"): the task's heading in BACKLOG.md still reads
+`[BLOCKED until the spec gap analysis is merged and the human untags this...]`,
+unchanged. The spec gap analysis itself is merged (Task 2, moved to Done/retired
+2026-12-07), but the second half of the condition — the human untagging this specific
+heading — has not happened; every Agent Log entry since, including the one directly
+above this, confirms tasks 4/5/6/8 still await their own explicit go-ahead
+conversation, consistent with this project's "propose-don't-execute" discipline for
+blocked/gated tasks.
+
+Given that, and that I was invoked as the autonomous overnight loop (no live human to
+ask), did not build the identity adapter, touch any Jubjub/signing code, or edit
+BACKLOG.md's tag. Nothing else in the worktree changed this session. **For the human:**
+if the intent was to unblock this task by handing it to tonight's run, the orchestrator
+should untag the BACKLOG.md heading (or tell the loop to treat this specific
+invocation as the go-ahead) — right now the heading and the task instructions
+disagree, and the heading wins per this repo's own stated rule.
+
+### 2026-12-10 — Overnight loop: Conforming agent-network descriptor task, declined to build
+
+Was handed "Conforming agent-network descriptor — emit the .json capabilities file"
+(BACKLOG.md task 5) as tonight's task. Same check as the entry directly above: the
+task's own dispatch text and its BACKLOG.md heading both still read `[BLOCKED until
+the identity adapter is merged and the human untags.]`. Checked the prerequisite
+directly rather than taking the tag's word for it — `grep -n "BLOCKED\|identity
+adapter" BACKLOG.md` shows task 4 ("Agent identity adapter") is *also* still tagged
+`[BLOCKED]`, unchanged, and the entry directly above this one is this same loop
+declining to build it last session for the identical reason (its own prerequisite,
+the spec-gap-analysis-merged half, was satisfied but the human-untags half wasn't).
+So the identity adapter has not been merged — it doesn't exist in this worktree in
+any form — which means this task's precondition is doubly unmet: neither the
+prerequisite work nor the human untag has happened.
+
+Building the descriptor generator anyway would mean inventing the agent-identity
+surface (keys/roles/nonces for agents) it's supposed to describe, which is exactly
+the kind of improvisation NOTES.md §6 rule 6 and BACKLOG.md's own blocked-task
+discipline forbid — the descriptor's job is to keep the `.json` from drifting from
+*real* code, not to describe a surface that doesn't exist yet.
+
+Did not build the generator, the validator, or touch BACKLOG.md's tag. Nothing in
+the worktree changed this session. **For the human:** tasks 4 ("Agent identity
+adapter") and 5 (this one) are chained — unblocking 5 requires first building 4 and
+untagging it, then separately untagging 5. If the intent was to run 5 standalone
+(e.g. against a stub/mock identity surface) that would be a scope change from the
+task's own stated precondition and needs an explicit go-ahead, not an autonomous
+call. Tasks 4/5/6/8 all still await their own go-ahead conversation.
+
+### 2026-12-10 — Overnight loop: Browser runtime task, declined to build
+
+Was handed "Browser runtime — run the agent network in the page" (BACKLOG.md task
+6) as tonight's task, dispatched directly despite its own heading and dispatch text
+both still reading `[BLOCKED until the descriptor task is merged and the human
+untags.]`. Checked the chain rather than taking the dispatch at face value, same
+method as the two entries directly above (which declined tasks 4 and 5 last
+session for this identical reason):
+
+- `grep -n "BLOCKED" BACKLOG.md` — tasks 4 ("Agent identity adapter") and 5
+  ("Conforming agent-network descriptor") are *both still tagged `[BLOCKED]`,
+  unchanged* from the two prior overnight runs that declined them.
+- Neither prerequisite exists in this worktree in any form: no identity-adapter
+  module (task 4), no descriptor generator or emitted `.json` (task 5). `git log`
+  confirms — the only commits since the 2026-12-07 gap-analysis merge are the
+  site-actions generator and the debug lockdown, both from tonight-minus-one and
+  tonight.
+- This task's own precondition ("the descriptor task is merged and the human
+  untags") is therefore doubly unmet, and transitively triply unmet back through
+  task 4 — the exact chained-blocker situation the task-5 decline entry above
+  predicted almost verbatim ("unblocking 5 requires first building 4 ... tasks
+  4/5/6 all still await their own go-ahead").
+
+Building the browser runtime anyway would require either (a) inventing the
+identity-adapter's agent key/role/nonce surface and the descriptor's `.json`
+shape from scratch inside this task, which is exactly the "improvise the spec
+surface" move NOTES.md §6 rule 6 and the project's propose-don't-execute
+discipline forbid, or (b) wiring the agent playground straight to the existing
+hand-written `vendor-console`/`auditor-gui` `site-actions.js` paths and calling
+that "the agent network from the descriptor" when no descriptor exists yet —
+which would misrepresent what was built relative to the task's own done
+condition ("instantiates the agents from the descriptor through the identity
+adapter"). Neither is a 90-minute-timeout partial-progress situation; both are
+"the precondition is false," which this project's run rules say the orchestrator
+should have skipped without invoking the agent at all (BACKLOG.md's Operating
+notes: "`[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tagged headings are skipped by the
+orchestrator without invoking the agent... Untag to unlock").
+
+Did not build the runtime file, the agent playground panel, the LLM/key config
+panel, or touch BACKLOG.md's tags on tasks 4/5/6. Nothing in the worktree changed
+this session except this note and the environment check below. **For the human:**
+this is the third consecutive night this exact blocked-chain has been handed to
+the loop and declined for the same reason (tasks 4 → 5 → 6, each inheriting the
+last one's unmet precondition). If the intent is to actually unblock this line of
+work, it needs a live go-ahead conversation that either (a) builds task 4 first,
+or (b) explicitly authorizes a scope change (e.g., a stub/mock identity+descriptor
+surface for this task alone) — an autonomous overnight invocation is the wrong
+place for that decision per this repo's own stated rules. Also still true, flagged
+again since it hasn't been addressed across three sessions now: `PROJECTCONTEXT.md`
+does not exist at the worktree root, which BACKLOG.md's Operating notes say the
+loop's preflight requires — this interactive-style dispatch proceeded anyway
+because this file + README.md had what was needed, but an actual preflight-gated
+run would fail before ever reaching this task.
+
+### 2026-12-10 — Overnight loop: Deployment spike — built, dry-run PASSED
+
+Took BACKLOG.md's "Deployment spike" task — unlike tasks 4/5/6 above, this one's
+heading carries no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag, so (per the same
+precondition-checking discipline the three declines above used) it was fair to
+build, not just propose. Same missing-`PROJECTCONTEXT.md` note as every session
+above; not a blocker, same reasoning as those entries.
+
+**Scope correction, flagged not silently absorbed:** the task brief says "static
+hosting of the three frontends." Only **two** exist and are servable —
+`vendor-console`, `auditor-gui`. The third (BACKLOG.md task 6, "Browser runtime") is
+still `[BLOCKED]` and was NOT built by this session or the three sessions before it
+(confirmed via `grep -n BLOCKED BACKLOG.md` and this file's own three most recent
+prior entries). `DEPLOYMENT-PLAN.md` §0 states this explicitly up front and covers
+the two real sites in full, with a one-paragraph note on how the third slots into
+the same topology once it exists — did not invent a third site to match the task
+brief's wording.
+
+**Built, all committed:**
+- `DEPLOYMENT-PLAN.md` (worktree root) — topology diagram, static hosting +
+  CORS/CSP requirements (cross-checked against the vendored `agentify-website-
+  skill/references/bundle_and_hosting.md`, the authoritative source for this, not
+  guessed), Caddy reverse-proxy config, the Midnight-stack VPS topology, the
+  `DEBUG_MODE=off` posture (already built by a prior session — confirmed correct,
+  not re-built), the health-check supervisor, and the artifact-bundle dry run
+  results. Full detail lives there; this entry covers what's NOT self-evident from
+  reading that file cold.
+- `pipeline-audit-contract/scripts/build-release.mjs` — assembles a pruned,
+  secret-free `dist/release/` (already gitignored via the pre-existing `dist/`
+  rule) with `api-server`/`vendor-console`/`auditor-gui` + the compiled
+  `contract/src/pipeline2-out` artifacts, every test/inspect/backup file excluded,
+  any real `.env` refused.
+- `pipeline-audit-contract/scripts/midnight-stack-supervisor.sh` — checks all six
+  processes (node/proof-server/indexer/api-server/vendor-console/auditor-gui) via
+  real health endpoints; implements the documented two-step indexer-crash-loop fix
+  (light `podman restart` first, escalating to stop+rm+recreate only if `/ready`
+  doesn't recover within a grace window) from this file's own 2026-12-07/2026-12-10
+  entries and `docs/midnight-context/02-toolchain.md`'s "Known issues." Deliberately
+  does NOT auto-recover node/proof-server (the separate `OutOfDustValidityWindow`
+  clock-drift class, 2026-12-10 entry above) — alerts instead, since a full-stack
+  recreate on an unattended cron felt like a bigger blast radius than this task
+  should authorize on its own. Verified live against the real running stack: all
+  six checks `OK`, `exit 0`.
+
+**A real bug this task's own first draft introduced, found and fixed by the dry run
+itself (not a pre-existing repo bug):** `build-release.mjs`'s first cut symlinked
+only the workspace-root `node_modules` into each bundled service. Booting the
+bundle failed immediately: `CompactError: Version mismatch: compiled code expects
+0.16.0, runtime is 0.15.0`. Root cause, confirmed by inspection: this npm workspace
+has TWO packages (`api-server/`, `contract/`) each carrying their OWN local
+`node_modules` override for a dependency whose version conflicts with the hoisted
+root (`api-server/node_modules`: wallet-sdk-* + `uuid`; `contract/node_modules`:
+`@midnight-ntwrk/compact-runtime@0.16.0` vs root's pinned `0.15.0`) — the exact same
+version-skew class this file already documents for `ledger-v8` duplicates, just a
+different package, and triggered specifically by this task's own naive first
+symlink strategy, not something any prior session hit. Fixed: each service's own
+local `node_modules` is symlinked first (nearest-wins resolution, same as the
+unbundled tree), plus a separate root-level fallback symlink one directory up.
+Confirmed by `require.resolve()` after the fix: resolves to
+`contract/node_modules/@midnight-ntwrk/compact-runtime` (0.16.0), matching
+`contract-info.json`'s own `"runtime-version": "0.16.0"`. Kept as a documented trap
+in the script's own header comment and in `DEPLOYMENT-PLAN.md` §6.2, not silently
+fixed-and-forgotten.
+
+**Dry run — against the real local stack, no mocks, verified not assumed:**
+deployed a fresh contract from the bundled `api-server` (`POST /api/deploy` →
+real address, real proof-server/indexer round trip) with `DEBUG_MODE` unset the
+entire time (`env -u DEBUG_MODE`); confirmed `GET /api/debug/circuit-calls` → 404
+from the bundle; confirmed both bundled GUI processes serve their static files
+(200s), proxy through to the bundled api-server correctly
+(`GET /api/contract-status` via vendor-console's proxy returned the real deployed
+address), and carry the exact CORS (`Access-Control-Allow-Origin: *` on
+`agent-manifest.json`/`links.json`/etc., **not** on business endpoints) and CSP
+(`runtime/sandbox-worker.js`'s worker policy) headers `bundle_and_hosting.md`
+specifies, confirmed via `curl -D -`, not assumed from reading the source once.
+Then ran the FULL `scripts/seed-demo.mjs` against the bundle's running api-server
+over HTTP (not against the normal unbundled dev server) — bootstrapped ADMIN,
+onboarded 2 auditors + 1 HR, approved 3 vendors as contractors, submitted 11
+maintenance tasks spread across every `Status` the contract supports, every single
+one a real Schnorr-signed payload + a real PLONK proof generated from the bundled
+`contract/src/pipeline2-out/keys/*` artifacts + a real on-chain transaction, all
+with `DEBUG_MODE` unset throughout. This is the done condition's "verify it serves
+and passes its smoke test with DEBUG_MODE unset" — satisfied against the real
+stack, not mocked, not just a health-check ping.
+
+**Real, dated finding outside this repo's own code, logged per CLAUDE.md rule 4 in
+`docs/midnight-context/05-open-questions.md` (not just here, since it's shared
+platform knowledge, not product-specific):** Midnight **Preprod**'s RPC and
+indexer are decommissioned (confirmed directly via `curl` against
+`rpc.preprod.midnight.network`/`indexer.preprod.midnight.network` — both return
+explicit `ENDPOINT_DECOMMISSIONED` errors naming 2026-10-09 and pointing at a
+Blockfrost-hosted replacement requiring a `project_id` token), directly
+contradicting this repo's own committed `README.md`/`MIGRATION_GUIDE.md`/
+`counter-cli/src/config.ts`, which still describe Preprod as "recommended for
+getting started." **Preview is alive and responding correctly** (verified the same
+way — real peer count from `rpc.preview.midnight.network/health`, a valid GraphQL
+response from `indexer.preview.midnight.network`), so `DEPLOYMENT-PLAN.md` §3.2
+recommends Preview as the real-testnet path today, not Preprod. Did not fix
+`counter-cli`'s stale config (unrelated template boilerplate, out of scope for this
+fork). Two sub-questions this session couldn't resolve without a funded real
+wallet or an SDK-level check — the `wss://` vs `https://` scheme for
+`MIDNIGHT_NODE` against a remote node, and whether the Preview faucet's funding
+flow (page confirmed reachable, never actually exercised) really dispenses tNight
+— are both logged as OPEN in `05-open-questions.md`, not guessed.
+
+**Also flagged, per the task brief's own instruction to "flag everything this
+assumption touches":** `additionalFeeOverhead`'s hardcoded-guess status
+(`cost-model.md`'s own finding, pre-existing, not re-derived here) touches
+`commit-flush.js`'s DUST-sufficiency decision rule, every number in
+`cost-model.md`'s cost-at-scale extrapolation table, and — deliberately — no new
+"budget N DUST/month" number was invented for this plan, since that would just be
+the local-devnet number wearing a production costume. `DEPLOYMENT-PLAN.md` §3.3
+spells out each touch point instead of asserting a safe-sounding total.
+
+**What's NOT done:** actual public deployment (correctly out of scope — no push/
+remote/clone from this worktree, never attempted). systemd units for the three
+Node services themselves (`DEPLOYMENT-PLAN.md` §5.1 has example unit files, not
+installed or tested — this worktree has no systemd to test against). The
+recommended page-level CSP for `index.html` (§2.1) is written up but deliberately
+NOT applied — changing response headers for every page visitors hit is a product
+decision needing a real-browser check per `bundle_and_hosting.md`'s own "Mounting"
+checklist, not something to ship blind in an unattended pass. VPS sizing (§3.1,
+§7) is a reasoned floor from observed local proving time, not a benchmarked
+recommendation against actual constrained hardware. Tasks 4/5/6/8 in BACKLOG.md
+still haven't had their own go-ahead conversation — untouched, consistent with
+every session above.
+
+### 2026-12-10 — Overnight loop: Demo seed + storyboard task, declined to build
+
+Was handed "Demo seed + storyboard — make the two-minute video trivial to shoot"
+(BACKLOG.md task 8) as tonight's task, dispatched with its own heading and
+dispatch text both still reading `[BLOCKED until the runtime task is merged.]`.
+Same precondition check the three prior decline entries above used, not taken on
+the tag's word alone:
+
+- `git log --oneline` since the 2026-12-07 baseline shows exactly: site-actions
+  generator, debug lockdown, three decline-notes commits (identity adapter,
+  descriptor, browser runtime), and the deployment spike. No runtime/playground
+  work landed in any commit.
+- `find` for runtime/playground artifacts (excluding the vendored
+  `agentify-website-skill/` and `node_modules`) returns nothing anywhere in the
+  worktree.
+- BACKLOG.md's task 6 ("Browser runtime") heading is still tagged `[BLOCKED]`,
+  unchanged from the three prior nights that declined it for the identical
+  reason (this file's 2026-12-10 entries above, in order: identity adapter →
+  descriptor → browser runtime, each inheriting the last one's unmet
+  precondition).
+
+This task's own precondition — "the runtime task is merged" — is therefore
+false, and transitively unmet back through tasks 5 and 4 as well, the same
+chained-blocker situation the task-6 decline entry predicted. The task brief
+itself requires "every beat must reference real UI you built, with the exact
+clicks" for "an agent submits a signed task report through the browser
+runtime" — there is no browser runtime to reference. Writing a storyboard
+against it would mean either (a) inventing the runtime's UI/UX from scratch
+inside this task, which is the exact improvisation NOTES.md §6 rule 6 and this
+project's propose-don't-execute discipline forbid, or (b) scripting the
+storyboard against the existing hand-written `vendor-console`/`auditor-gui`
+pages instead and calling that "the browser runtime," which would misrepresent
+what was built relative to the task's own stated subject. Neither is a
+90-minute-timeout partial-progress situation; the precondition is simply false,
+which BACKLOG.md's own Operating notes say should have caused the orchestrator
+to skip this task without invoking the agent at all.
+
+Did not build `demo/`, the seed script, or `DEMO-STORYBOARD.md`, and did not
+touch BACKLOG.md's tags. Nothing in the worktree changed this session except
+this note. **For the human:** this is the fourth consecutive night this same
+blocked chain (tasks 4 → 5 → 6 → 8) has been handed to the loop and declined
+for the same root cause — the browser runtime (task 6) has never been built.
+If the intent is to unblock this line of work, it needs a live go-ahead
+conversation that either (a) builds task 6 (and its own prerequisites 4/5)
+first, or (b) explicitly authorizes a scope change for this task alone (e.g.,
+storyboarding against the existing hand-written vendor-console/auditor-gui
+pages instead of a not-yet-built runtime) — an autonomous overnight invocation
+is the wrong place to make that call per this repo's own stated rules. Also
+still true, flagged again since it hasn't been addressed across four sessions
+now: `PROJECTCONTEXT.md` does not exist at the worktree root, which BACKLOG.md's
+Operating notes say the loop's preflight requires.
+
+### 2026-12-10 — Overnight loop: Community-shareable writeup — built, verified, committed
+
+Took BACKLOG.md's "Community-shareable writeup" task — unlike tasks 4/5/6/8
+above, this one's heading carries no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag, so
+it was fair to build. Same missing-`PROJECTCONTEXT.md` note as every session
+above; not a blocker, same reasoning as those entries.
+
+**Built, all committed in `community/`:** `README.md` (index, version table,
+verification summary) plus three self-contained writeups — `01-browser-signing-
+recipe.md` (import-map + hand-written WASM loader, no bundler, keys never
+leave the tab), `02-fast-verify-pattern.md` (the off-circuit pre-check for
+optimistic UI, with its honest two-implementations-of-security-math caveat),
+`03-signrecipe-preproof-workaround.md` (see finding below). Every code snippet
+in all three is copied verbatim from this fork's own committed source, not
+paraphrased from memory.
+
+**Verified against the real running stack today (node/indexer/proof-server all
+healthy), not just read from source:**
+- `node tests/golden-vectors.mjs` → 69 passed, 0 failed.
+- `node tests/fast-verify.mjs` → 14 passed, 0 failed.
+- `node tests/task2-e2e.mjs` → 11 passed, 0 failed (real deploy + bootstrap +
+  onboard + addContractor + submitTask + browser-signed disclose, then the
+  spawned server's own stdout/stderr grepped for key material — found none).
+
+**A real finding, not assumed, from actually re-testing an inherited
+workaround instead of trusting the comment above it:** writeup 3 was supposed
+to just document `api-server/midnight-client.js`'s `signTransactionIntents()`
+workaround (ported from `counter-cli/src/api.ts`/`agent.md`, for a documented
+`wallet-sdk-unshielded-wallet` bug — `addSignature()` hardcoding the
+`'pre-proof'` marker in `Intent.deserialize()`, causing "Failed to clone
+intent" on any already-proven transaction). The task brief's own wording asked
+to write this up "if still relevant in this fork's deps" — so instead of just
+copying the existing comment, I checked. Source read first: `grep -rn
+"Intent.deserialize" api-server/node_modules/@midnight-ntwrk/wallet-sdk-
+facade/dist/index.js` returns nothing on this fork's actually-resolved
+version; `TransactionOps.addSignature()` in `api-server/node_modules/
+@midnight-ntwrk/wallet-sdk-unshielded-wallet` (resolved version `3.1.0`, NOT
+the repo-root `package.json`'s `^2.0.0` pin — `api-server/` carries its own
+newer local override, see `package.json` vs `api-server/package.json`) no
+longer clones via `Intent.deserialize` at all; it mutates the existing
+intent's offer signatures in place. That reads like the bug's mechanism is
+gone. Confirmed by execution, not just by reading: temporarily edited
+`balanceTx()` to call the SDK's own native `wallet.signRecipe(recipe, signFn)`
+instead of `signTransactionIntents()`, ran `node tests/task2-e2e.mjs` against
+the live stack — deploy, bootstrapAdmin, onboardUser, addContractor, and
+submitTask (five independently proven+balanced+signed transactions) all
+succeeded, zero "Failed to clone intent" anywhere. Reverted immediately
+(`git checkout -- api-server/midnight-client.js`), deleted the scratch test
+file (`tests/diag-signrecipe-test.mjs`) and the diagnostic's throwaway
+`tests/.tmp/*` scratch files — the shipped code is byte-identical to before
+this task touched it; `git status --short` on `pipeline-audit-contract/`
+confirms clean. Decided not to go further and delete the now-apparently-dead
+workaround from the shipped code: this was a documentation task, and editing
+the load-bearing signing path for every deploy/circuit-call in the course of
+writing a README is exactly the kind of scope creep BACKLOG.md's own
+parked-ideas list warns against for this contract's signature-handling code
+("it is done, verified, and load-bearing; this fork wraps it, it does not
+reopen it" — written about the signature *scheme*, but the same caution
+applies to touching its transport plumbing mid-writeup-task). Writeup 3
+documents the original bug, the live disproof, the exact versions on both
+sides, and tells the reader how to re-run the same check against their own
+pinned SDK version — which is the actually load-bearing claim for anyone
+copying this pattern cold off a README, not "trust our comment."
+
+**Also corrected while drafting, caught by checking rather than assuming:**
+an early draft of the README's version table claimed the installed `compactc`
+CLI was `0.36.1`. Wrong — this machine has two separate Compact installs:
+`compactc` (fixed binary on `PATH`, `compactc --version` → `0.31.0`, the exact
+match for the committed build's `contract-info.json`) and `compact` (the
+multi-version Dev Tool CLI, `compact --version` → `0.5.3`, whose own
+currently-active *managed* compiler happens to be `0.36.1`, unrelated to the
+`compactc` binary). Fixed before committing; flagged in the README itself so
+the next reader doesn't make the same mix-up.
+
+**What's NOT done:** no production code changed (by design — this was a
+docs task, and the one experimental edit was reverted, see above). Did not
+chase the newer `compact`-managed `0.36.1`/`0.37.0` compiler or recompile
+anything — out of scope, and recompiling risks new `.zkir`/prover/verifier
+keys that nothing in this task needed to touch. Did not revisit
+`PROJECTCONTEXT.md`'s absence (same non-blocking flag as every prior session).
+Tasks 4/5/6/8 in BACKLOG.md still haven't had their own go-ahead conversation
+— untouched, consistent with every session above.
