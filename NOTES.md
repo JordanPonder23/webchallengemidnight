@@ -842,3 +842,114 @@ keys that nothing in this task needed to touch. Did not revisit
 `PROJECTCONTEXT.md`'s absence (same non-blocking flag as every prior session).
 Tasks 4/5/6/8 in BACKLOG.md still haven't had their own go-ahead conversation
 — untouched, consistent with every session above.
+
+### 2026-12-15 — Overnight loop: Agent identity adapter — built, both done conditions proven live
+
+Unlike the four prior declines above (2026-12-10, tasks 4/5/6/8), this run's dispatch text carried
+an explicit, dated, re-litigation-forbidding unblock: `[UNBLOCKED 2026-12-14 — explicit human
+go-ahead, live conversation ...]`. Checked anyway, per this file's own discipline: `grep -n
+"UNBLOCKED\|BLOCKED" BACKLOG.md` confirmed the identity-adapter heading itself carried no
+`[BLOCKED]` tag (only the UNBLOCKED note), so this was a fair build, not another decline. Read
+`docs/midnight-context/00-CLAUDE-INDEX.md` first per CLAUDE.md's Midnight rules (workspace root is
+one level up from this fork's own worktree root — `/home/claudekaren/projects/docs/midnight-context/`,
+not a path inside this worktree) and `02-toolchain.md`/`05-open-questions.md` for standing traps —
+relevant one found: the devnet has an 11-impure-circuit deploy ceiling (Task 24, 2026-12-07). This
+task adds zero new circuits (it only calls existing ones), so that ceiling was never at risk.
+
+**Built, all under `pipeline-audit-contract/identity-adapter/`** (full design rationale in its own
+`README.md`, not duplicated here): `lib/core.mjs` (the actual Schnorr-over-Jubjub signing math,
+Web-Crypto-based — Node 20+ ships the same `crypto.subtle`/`crypto.getRandomValues` globals a
+browser does, confirmed via `node --version` → v24.21.0 and a quick `typeof globalThis.crypto`
+check before relying on it — so this is the literal same file under both environments, a step
+beyond `api-server/signing.js`/`signing-browser.js`'s existing near-duplicate pair), `lib/
+nonce-tracker.mjs` (per-identity strictly-increasing nonce state, with an `observe()` escape hatch
+to raise the floor from a real on-chain read), `lib/agent-identity.mjs` (the `AgentIdentity` class
+tying the two together), and two three-line entry points (`node.mjs`, `browser.mjs`) that each
+resolve `rt`/`pureCircuits` the way the two existing signing modules already do — `node.mjs`
+mirrors `api-server/signing.js`'s exact bare-specifier + `contract/src/pipeline2-out/contract/
+index.js` resolution (confirmed this resolves `@midnight-ntwrk/compact-runtime` to the stale
+root-level 0.15.0 copy, same as `signing.js` already does today, not a new risk — the compiled
+contract's own internal import of the same bare specifier separately resolves 0.16.0 via
+`contract/node_modules`, and only EC-math functions common to both versions are ever called
+through the top-level `rt` binding); `browser.mjs` uses purely RELATIVE imports into `./vendor/`
+(a symlink to `vendor-console/public/vendor`, not a third hand-copied browser-safe runtime) instead
+of signing-browser.js's bare-specifier-plus-importmap convention, specifically so this module is
+droppable into any page with zero import map required.
+
+**Parity suite, `identity-adapter/test/parity.mjs` — 41/41 passed**, against a REAL running local
+stack (no mocks): every deterministic sub-computation (`deriveKeypairFromSeed`, `keyIdFor`/
+`callerKey`, `submitTaskDigestPure`, the measurements content hash) checked bit-for-bit across FOUR
+independent paths — `api-server/signing.js`, `vendor-console/public/signing-browser.js` (fetched
+over real HTTP, same technique `tests/golden-vectors.mjs` already established), and this task's own
+`node.mjs` AND `browser.mjs` (the latter also fetched over real HTTP, from this package's own
+`test/static-server.mjs`, not just imported as a local file — proves it genuinely works the way a
+browser would load it). The full signature is checked with `k` pinned, same reasoning golden-
+vectors.mjs's own header comment gives for why that's the strongest meaningful check of a correctly-
+randomized scheme. `api-server/fast-verify.js` (the real off-chain pre-check `POST /api/tasks` runs
+before ever touching the chain) is shown accepting a genuine `signSubmitTask` output from this
+module's `node.mjs`, against a fake-but-real-shaped ledger built the same way `tests/fast-
+verify.mjs`'s own `fakeLedger()` helper already does.
+
+**A real, non-trivial environmental bug hit and fixed while building the HTTP-serving half of that
+suite, not a flaw in the signing logic itself:** the first version of `test/static-server.mjs` ran
+a plain `http.createServer` IN-PROCESS (same Node process that later calls `node:module`'s
+`register()` + a dynamic `import('http://...')`, per the same technique `tests/
+task2-import-map-loader.mjs` already uses for `golden-vectors.mjs`). Every such dynamic import
+against that in-process server hung indefinitely — confirmed NOT caused by IPv4-vs-IPv6 binding
+(tried `127.0.0.1`, `localhost`, and no-host/dual-stack explicitly, all hung equally; `curl -4`/
+`curl -6` against the same dual-stack bind both returned 200 instantly), NOT response headers
+(byte-identical `Transfer-Encoding: chunked`/`Connection: keep-alive`/`Content-Type` on both the
+hanging and the working server, diffed directly), and NOT MIME types or chunked-vs-fixed-length
+encoding. Isolated by elimination to "same OS process as the importing script" vs "separate
+process": a byte-for-byte copy of `auditor-gui/server.js` (which already works fine for this exact
+technique in `golden-vectors.mjs`) repointed at `identity-adapter/`'s own files, but launched as
+its own `node` process, worked instantly; the identical serving logic run in-process did not. Every
+existing spawn helper in this repo (`tests/lib/spawn-gui.mjs`, `spawn-server.mjs`,
+`spawn-vendor-console.mjs`) already avoids this by spawning a separate child process — this task's
+own `test/static-server.mjs` was the one place that didn't, now fixed the same way
+(`test/static-server-entry.mjs` is the actual server, spawned via `child_process.spawn`,
+`static-server.mjs` is now just the spawn/readiness-wait wrapper, mirroring `spawn-gui.mjs`'s own
+shape exactly). Recording this here because the root cause (an in-process HTTP server deadlocking
+Node's own module-customization-hooks thread) isn't specific to this task's files and could bite a
+future session reusing this pattern elsewhere.
+
+**Live on-chain demo, `identity-adapter/test/live-submit.mjs` — PASSED against the real stack,
+cold-started:** `tests/lib/spawn-server.mjs`'s `spawnFreshServer()` (own port, own address file, own
+content-store/commit-queue db — same helper `tests/regression.mjs` uses) brought up a disposable
+`api-server`; `POST /api/deploy` deployed a fresh contract (confirmed `REDEPLOY=true` alone does
+NOT auto-deploy at startup — same explicit-deploy-call requirement `scripts/seed-demo.mjs` already
+works around, hit as a real `HTTP 500 "Contract not deployed"` on the first run of this script,
+fixed by adding the same explicit `POST /api/deploy` call seed-demo.mjs makes). An ADMIN identity
+(via the existing, untouched `api-server/signing.js` — deliberately NOT this task's module, since
+ADMIN/HR are pre-existing human-equivalent identities, not the subject of "agent identity adapter")
+bootstrapped itself and onboarded an HR identity. An AGENT identity generated ENTIRELY by
+`identity-adapter/node.mjs` was then proposed for `Role.CONTRACTOR` by HR (`proposeOnboard`) and
+approved by ADMIN (`approvePendingOnboard`) — the real onboarding circuits, the literal "proposed by
+HR, approved by ADMIN, exactly like a vendor employee" scenario the task brief names, not a
+paraphrase of it. The agent then signed and submitted a real `submitTask` call (signature + nonce
+entirely from this module, zero human identity involved in that one step) — settled `true` on the
+real chain. Confirmed the write landed in an actual block via an INDEPENDENT raw GraphQL query
+against the same indexer endpoint `api-server/midnight-client.js` itself reads from (`POST
+http://localhost:8088/api/v4/graphql`, `contractAction(address, offset: {transactionOffset:
+{identifier: settlementTxRef}}) { transaction { hash block { height hash } } }` — the `Transaction.
+block` field was confirmed to exist via a live introspection query before relying on it, not
+assumed from memory), NOT a read-back through the spawned server process itself. Result on this
+run: block height 6759, a real transaction hash, `settlementTxRef` pulled from the spawned server's
+own `DEBUG_MODE`-gated `/api/debug/content-store/:recordId/history` (the default-on posture
+`spawnFreshServer()` already uses for every other live suite, per the 2026-12-10 debug-lockdown
+entry above). Re-ran both the parity suite and confirmed stable (41/41 again) after the static-
+server fix, before committing.
+
+**What's NOT done:** this task's own module does not re-implement every signed circuit
+(`onboardUser`/`addContractor`/`disclose*`/`setIdentityStatus`/`setMemberAccess`/`setProjectInfo`) —
+only `signSubmitTask`, per the task brief's own stated scope; an agent identity calling those other
+circuits signs them via the EXISTING `api-server/signing.js`/`signing-browser.js`, same as a human
+identity already does (see `identity-adapter/README.md`'s own "what this module deliberately does
+NOT do" section). BACKLOG.md's descriptor task (next in the chain) has had its own `[BLOCKED]` tag
+removed since its stated prerequisite — this task being merged — is now true; it was NOT built in
+this session (a separate task dispatch, per this project's one-task-per-night convention evident in
+every entry above). Did not touch `PROJECTCONTEXT.md` (exists in this worktree, unlike several
+sessions above that flagged its absence in other worktrees). Did not revisit the pre-existing
+`tests/.tmp/*.sqlite-wal`/`-shm` cleanup gap (hit again by this session's own test runs, same as
+2026-12-10's entry; manually removed the leftover scratch directory this session produced rather
+than editing `.gitignore`, same precedent as that entry).

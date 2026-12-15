@@ -28,31 +28,10 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ---
 
-## Task: Agent identity adapter — agents get keys, roles, nonces like humans
-
-[UNBLOCKED 2026-12-14 — explicit human go-ahead, live conversation: build the full agentic chain
-(this task, then the descriptor, then the browser runtime) for the hackathon submission, not a stub.
-Declined four nights running before this; do not re-litigate the go-ahead on a future run.]
-
-Core thesis made concrete: an agent's identity rides the SAME signature-bound path as a human's —
-Jubjub keypair held client-side, `callerKey = persistentHash(pubKeyX, pubKeyY)`, Schnorr-signed
-payloads, strictly-increasing nonces. No parallel "agent auth" mechanism. If the onboarding flow
-would let an agent be proposed for a role by HR and approved by ADMIN exactly like a vendor employee,
-that is the desired outcome — the chain should not be able to tell the difference.
-
-Build a small module (placement per gap analysis; suggest a new package or shared lib usable from
-both Node and browser) that: generates a Jubjub keypair, derives callerKey, computes a submitTask
-digest using the existing `*DigestPure` circuit path, signs it, tracks nonce state. Prove parity
-with the existing browser flow: the same payload signed by your module must produce the same digest
-as the vendor-console signing path (use shared test vectors), and `fast-verify.js` must accept it.
-
-Done condition: parity tests pass against fast-verify and against a real on-chain submitTask from
-the module's output (cold-start stack; verify the tx lands in a block via the indexer). Committed.
-
 ## Task: Conforming agent-network descriptor — emit the .json capabilities file
 
-[BLOCKED until the identity adapter is merged — purely a sequencing gate now. Human go-ahead for the
-full chain (this task included) already given 2026-12-14; do not re-ask, just wait for the merge.]
+[UNBLOCKED 2026-12-15 — the identity adapter (below, Done) is merged; this was purely a sequencing
+gate. Human go-ahead for the full chain (this task included) already given 2026-12-14; do not re-ask.]
 
 Build a small generator (script or build step) that emits the publicly accessible `.json` file the
 spec requires, describing the agent network and its capabilities, from a declarative source-of-truth
@@ -171,6 +150,34 @@ committed.
 
 ## Done / retired tasks
 
+- **Agent identity adapter** — done 2026-12-15, see `pipeline-audit-contract/identity-adapter/`
+  (`README.md` for design/placement/usage). One isomorphic core (`lib/core.mjs`, Web-Crypto-based,
+  literal same bytes under Node 20+ and a browser) plus two thin entry points (`node.mjs`,
+  `browser.mjs`) that each resolve `rt`/`pureCircuits` the way `api-server/signing.js` /
+  `vendor-console/public/signing-browser.js` already do. No parallel agent-auth mechanism — every
+  circuit-specific signer this module ships (`signSubmitTask`) calls the contract's own `*DigestPure`
+  wrappers, never a hand-rolled hash. `test/parity.mjs`: 41/41 passed — every deterministic
+  sub-computation (seed→keypair, callerKey, `submitTaskDigestPure`, the measurements content hash)
+  matches bit-for-bit across `signing.js`, `signing-browser.js` (fetched over real HTTP), and both
+  of this module's own entry points (browser.mjs also fetched over real HTTP, via this package's own
+  `test/static-server.mjs`); the full randomized signature matches with `k` pinned (same technique as
+  `tests/golden-vectors.mjs`); `api-server/fast-verify.js` accepts a real `signSubmitTask` output.
+  `test/live-submit.mjs`: cold-started a disposable `api-server` + fresh contract, had ADMIN
+  bootstrap itself and onboard HR (both via the existing, untouched `api-server/signing.js` — not
+  the subject of this task), then had HR `proposeOnboard` an agent identity generated **entirely by
+  this module** for `Role.CONTRACTOR` and ADMIN `approvePendingOnboard` it — the literal "proposed by
+  HR, approved by ADMIN, exactly like a vendor employee" scenario the task brief named. The agent
+  then signed and submitted a real `submitTask` call with zero human identity involved in that step;
+  independently re-queried the indexer (raw GraphQL fetch against the same endpoint
+  `midnight-client.js` reads from, not a read-back through the spawned server) and confirmed the
+  settled call landed in a real, numbered block (height 6759 on this run). **Real environmental
+  finding, not a code bug, logged in NOTES.md's Agent Log:** an in-process `http.createServer` hit by
+  this same process's own `node:module` `register()`-based dynamic `import()` of an `http://`
+  URL hangs indefinitely — every other spawn helper in this repo (`spawn-gui.mjs`,
+  `spawn-server.mjs`, `spawn-vendor-console.mjs`) already avoids this by spawning a **separate OS
+  process**; `test/static-server.mjs` was fixed to do the same (`static-server-entry.mjs`) once this
+  was isolated empirically (ruled out IPv4/IPv6 binding, headers, chunked-vs-fixed-length responses,
+  and MIME types first — none of those were it).
 - **Fork baseline** — done 2026-12-07, see `FORK-BASELINE.md`. Stack cold-started, `npm install`
   clean, both new agent networks (below) build and validate clean. One real gap carried forward,
   not silently dropped: the live on-chain proof (deploy → addContractor → submitTask → disclose, or
