@@ -70,6 +70,11 @@ run-logs/
 # like deployed-address.json, each environment regenerates its own).
 scripts/seed-manifest.json
 
+# Referenced above as "like deployed-address.json" twice but never actually
+# listed -- the local devnet contract address this environment deployed,
+# never something to share across environments/worktrees.
+deployed-address.json
+
 # Task 29a: api-server/content-store.js's default durable sqlite file (and
 # WAL/SHM sidecars) -- local environment state, like deployed-address.json
 # above, never something to share across environments/worktrees.
