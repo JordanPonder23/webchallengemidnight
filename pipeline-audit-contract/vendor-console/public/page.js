@@ -91,12 +91,32 @@ function findWallet(party) {
     return wallets.find((w) => w.party === party);
 }
 
+// ---- Segment IDs: same "loaded once at module load, read by app.js" shape as wallets
+// above. GET /api/segments is a pure suggestion list (see server.js's own comment on
+// that route) -- segmentId has no existence check on-chain, so this is never used to
+// validate a submission, only to populate the segment-ID field's <datalist>.
+let segmentIds = [];
+try {
+    const res = await fetch(apiUrl('/api/segments'));
+    const body = await res.json();
+    segmentIds = body.segmentIds || [];
+} catch {
+    // Same reasoning as the wallets fetch above -- leaves the datalist empty rather
+    // than failing page load.
+}
+
 export const VendorPage = {
     /**
      * The wallets currently known (party/label/role only -- never seeds). Used both by
      * app.js's dropdown-population code and by site-actions.js to build its enum.
      */
     wallets,
+
+    /**
+     * Every distinct segmentId seen so far -- a suggestion list only, never a
+     * whitelist. app.js uses this to populate the segment-ID field's <datalist>.
+     */
+    segmentIds,
 
     contractorParties() {
         return wallets.filter((w) => w.role === 'CONTRACTOR').map((w) => w.party);

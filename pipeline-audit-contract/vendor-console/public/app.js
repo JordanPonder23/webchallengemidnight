@@ -137,6 +137,20 @@ document.getElementById('wallet-select').addEventListener('change', async (ev) =
     }
 });
 
+// ---- Segment-ID suggestions: GET /api/segments via page.js, rendered into a
+// <datalist> -- a convenience autocomplete only. The input has no `pattern`/
+// validation tied to this list; typing any novel segmentId still submits exactly
+// as it always has (see page.js's VendorPage.segmentIds comment and server.js's
+// GET /api/segments comment for why this is deliberately not a whitelist).
+function loadSegmentSuggestions() {
+    const datalist = document.getElementById('segment-id-suggestions');
+    for (const segmentId of VendorPage.segmentIds) {
+        const opt = document.createElement('option');
+        opt.value = segmentId;
+        datalist.appendChild(opt);
+    }
+}
+
 // ---- Contract-status banner (reused verbatim) ----
 async function loadContractStatus() {
     const el = document.getElementById('contract-status-banner');
@@ -154,6 +168,7 @@ async function loadContractStatus() {
 }
 
 loadWallets();
+loadSegmentSuggestions();
 loadContractStatus();
 document.getElementById('form-timestamp').value = String(Math.floor(Date.now() / 1000));
 

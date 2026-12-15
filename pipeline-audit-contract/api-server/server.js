@@ -1552,6 +1552,39 @@ app.get('/api/tasks/:taskId', async (req, res) => {
 });
 
 // ===============================
+// GET: every distinct segmentId ever used
+// GET /api/segments
+// ===============================
+// Segment-ID autofill task (BACKLOG.md, confirmed 2026-12-14): `segmentId`
+// has no existence check anywhere in pipeline2.compact -- there is no
+// `Segment` ledger entity, so "every segment" is only ever discoverable by
+// looking at what submitTask calls have actually used. This is a pure
+// convenience list for a <datalist> suggestion, NOT a whitelist -- the
+// contract still accepts any brand-new segmentId exactly as before (see
+// vendor-console/public/page.js's _signAndSubmit, untouched by this task).
+//
+// Scans the content store directly rather than adding a new reverse-index
+// Redis set: content-store is SQLite, append-only, and is this repo's own
+// documented read source of truth (NOTES.md Section 5), so this list
+// survives a Redis flush/restart the same way every other task record
+// does, which a Redis-only set would not. Scale is a non-issue at this
+// project's size (a handful of recordIds); no caching layer added.
+app.get('/api/segments', (req, res) => {
+    try {
+        const segmentIds = new Set();
+        for (const recordId of contentStore.listRecordIds()) {
+            if (!recordId.startsWith('task:')) continue;
+            const current = contentStore.getCurrent(recordId);
+            if (current?.value?.segmentId) segmentIds.add(current.value.segmentId);
+        }
+        res.json({ segmentIds: [...segmentIds].sort() });
+    } catch (error) {
+        console.error('Error:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// ===============================
 // GET DERIVED VIEW: every task in a segment
 // GET /api/segments/:segmentId/tasks
 // ===============================

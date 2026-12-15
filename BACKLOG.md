@@ -65,30 +65,6 @@ Done condition: a single browser page, cold-started per NOTES.md, where a human 
 capability end-to-end through the real chain path, plus a scripted browser test (the suite already
 loads real WASM over HTTP — follow that pattern). Committed.
 
-## Task: Segment ID autofill on vendor-console — no human go-ahead needed, independent of the agentic chain
-
-Confirmed 2026-12-14, live conversation: `segmentId` (`contract/src/pipeline2.compact`, `Bytes<32>`
-on `submitTask`) has **no existence check at all** — there is no `Segment` ledger map/struct anywhere
-in the contract, nothing cross-references it against a registry, and it's just one of the fields
-hashed into the task's commitment (`submitTaskDigest(taskId, segmentId, ...)`). Typing a brand-new
-string silently creates a new "segment" as a side effect — segments are emergent from usage, not a
-first-class entity. The only segment-aware read today is `GET /api/segments/:segmentId/tasks`
-(`api-server/server.js:1577`), and it requires already knowing a real ID — there is no endpoint that
-lists every distinct segmentId that's ever been used.
-
-Build: (1) a small new read endpoint (e.g. `GET /api/segments`) returning the distinct segmentIds
-seen so far — either a scan over content-store task records, or a new Redis set following the same
-pattern `api-server/reverse-index.js` already uses for segment→tasks, implementer's call; (2) wire
-`vendor-console/public/index.html`'s `#form-segment-id` field to a `<datalist>` populated from that
-endpoint on page load, so real segments (e.g. `PL-14N-ValleyCrossing`, `PL-22S-CompressorSpur`) are
-one click away. **Do not make this a hard whitelist** — free typing of a new segmentId must keep
-working exactly as it does today; this is a convenience suggestion list, not new validation. If the
-implementer thinks a hard whitelist is actually the right product call, flag it as an open question
-instead of silently deciding either way.
-
-Done condition: opening vendor-console's submit form shows every segmentId used by the 11 seeded
-demo tasks as suggestions, typing a novel one still submits successfully exactly as before, committed.
-
 ## Task: Deployment spike — find every blocker between this repo and a public URL
 
 Do not attempt actual public deployment overnight (no push, no remote anything). Instead: produce
@@ -150,6 +126,36 @@ committed.
 
 ## Done / retired tasks
 
+- **Segment ID autofill on vendor-console** — done 2026-12-15. New `GET /api/segments`
+  (`api-server/server.js`) scans `content-store.js`'s `task:*` records for distinct
+  `segmentId` values rather than adding a Redis set to `reverse-index.js` — deliberate,
+  since this box's Redis is not actually running (confirmed: no `redis-cli`, nothing
+  listening on 6379), so a Redis-set implementation would have silently returned empty,
+  same as the pre-existing `GET /api/segments/:segmentId/tasks` does right now on this
+  stack (a real, pre-existing gap, not caused by this task, not fixed by it either —
+  flagging rather than silently working around it). `vendor-console/public/page.js`
+  fetches it once at module load (`VendorPage.segmentIds`, same shape as `wallets`);
+  `app.js` renders it into a new `<datalist id="segment-id-suggestions">` wired to
+  `#form-segment-id` via the `list` attribute in `index.html` — a suggestion only, no
+  `pattern`/required-match added, so free typing is unaffected. `vendor-console/server.js`
+  gained a matching `GET /api/segments` proxy (same shape as its existing
+  `/api/contract-status` proxy). No hard whitelist built or proposed; not an open question
+  either — the task brief's own "do not make this a hard whitelist" default was followed
+  without needing to flag a disagreement. Did not touch `pipeline2.compact` or any
+  signature/ledger code.
+  **Verified against the real local stack** (own disposable `api-server`/`vendor-console`
+  pair, ports 3011/3211, so as not to collide with another session's instance already
+  running on 3000/3200): deployed a fresh contract, ran `scripts/seed-demo.mjs` in full
+  (11/11 tasks seeded), confirmed `GET /api/segments` returns exactly the 5 distinct
+  segments the 11 seeded tasks use (`PL-14N-ValleyCrossing`, `PL-14N-RiverTieIn`,
+  `PL-22S-CompressorSpur`, `PL-22S-TankFarmLateral`, `PL-07E-RidgeTraverse`); loaded
+  `vendor-console/public/page.js` for real over HTTP via the project's own
+  `tests/task2-import-map-loader.mjs` technique and confirmed `VendorPage.segmentIds`
+  matches; then called `VendorPage.submitTask` with a brand-new segmentId
+  (`PL-99X-New-...`, never seen before) through a real CONTRACTOR wallet — settled `true`
+  on-chain, and immediately appeared in a follow-up `GET /api/segments`, proving the list
+  is live/derived, not a static whitelist. Scratch servers, their sqlite content-store,
+  and the test script were all torn down/deleted after verification; nothing left running.
 - **Agent identity adapter** — done 2026-12-15, see `pipeline-audit-contract/identity-adapter/`
   (`README.md` for design/placement/usage). One isomorphic core (`lib/core.mjs`, Web-Crypto-based,
   literal same bytes under Node 20+ and a browser) plus two thin entry points (`node.mjs`,

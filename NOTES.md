@@ -953,3 +953,96 @@ sessions above that flagged its absence in other worktrees). Did not revisit the
 `tests/.tmp/*.sqlite-wal`/`-shm` cleanup gap (hit again by this session's own test runs, same as
 2026-12-10's entry; manually removed the leftover scratch directory this session produced rather
 than editing `.gitignore`, same precedent as that entry).
+
+### 2026-12-15 — Overnight loop: Segment ID autofill on vendor-console — built, verified live
+
+Took BACKLOG.md's "Segment ID autofill" task — carried no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag
+(confirmed via `grep -n "BLOCKED" BACKLOG.md` before starting, same discipline every entry above
+uses), and its own heading says "no human go-ahead needed, independent of the agentic chain," so
+this was a fair build. Read `docs/midnight-context/00-CLAUDE-INDEX.md` first per CLAUDE.md's
+Midnight rules — this task touches zero Compact/circuit/SDK surface (it's a read-only off-chain
+scan plus a pure DOM `<datalist>`), so none of the version-sensitive-API rules actually applied;
+noting that I checked rather than skipping the read.
+
+**Built:**
+- `pipeline-audit-contract/api-server/server.js`: new `GET /api/segments`, scanning
+  `content-store.listRecordIds()` for `task:*` records and collecting distinct `.value.segmentId`
+  values, sorted. Chose a content-store scan over adding a Redis set to
+  `api-server/reverse-index.js` (the task brief explicitly left this choice to the implementer) for
+  a concrete reason found while testing, not a guess up front: **this machine's Redis is not
+  actually running** (`redis-cli`: command not found; nothing listening on :6379) — confirmed
+  directly, not assumed, by noticing the pre-existing `GET /api/segments/:segmentId/tasks`
+  (reverse-index-backed) returns `{"tasks":[]}` for a segment the content-store scan correctly shows
+  has tasks. A Redis-set implementation of my own new endpoint would have been exactly as silently
+  broken on this box. **Flagging, not fixing:** this is a real, pre-existing environmental gap (the
+  reverse-index/derived-cache machinery assumes a reachable Redis that isn't there on this host) —
+  out of scope for this task, not touched. Content-store is this repo's own documented read source
+  of truth (NOTES.md Section 5) and is SQLite, so it survives exactly this kind of infra gap.
+- `pipeline-audit-contract/vendor-console/public/page.js`: `VendorPage.segmentIds`, fetched once at
+  module load (top-level `await fetch(apiUrl('/api/segments'))`), same shape as the existing
+  `wallets` top-level load right above it.
+- `pipeline-audit-contract/vendor-console/public/index.html`: `#form-segment-id` gained a
+  `list="segment-id-suggestions"` attribute plus the new empty `<datalist id="segment-id-
+  suggestions">` — `list` on an `<input>` is a suggestion affordance only; the field stays a plain
+  free-text input, nothing added that could reject an unlisted value.
+- `pipeline-audit-contract/vendor-console/public/app.js`: `loadSegmentSuggestions()`, called once at
+  module load right after `loadWallets()`, appends one `<option>` per `VendorPage.segmentIds` entry
+  into the datalist.
+- `pipeline-audit-contract/vendor-console/server.js`: `handleSegments()`, a plain proxy to the real
+  api-server's new route — same shape as the existing `handleContractStatus()` right above it.
+  Needed because `page.js`'s `apiUrl()` resolves against `location.origin` (this GUI's own server),
+  not the api-server directly — the existing `/api/wallets`/`/api/contract-status` routes already
+  establish this proxy pattern; `/api/segments` was the one new route missing from it.
+
+**Deliberately NOT done, per the task brief's own explicit instruction:** no whitelist, hard or
+soft — the `<datalist>` is pure autocomplete, `_signAndSubmit` in `page.js` is byte-for-byte
+unchanged, and nothing anywhere checks a submitted `segmentId` against the suggestion list before
+forwarding it to the real circuit call. Did not treat this as an open question needing a flag
+either, since the brief's own default (no whitelist) was simply followed, not overridden.
+
+**Verified against the real local stack, not mocked** (own disposable processes on scratch ports
+3011/3211, specifically chosen to not collide with another session's own `api-server`/
+`vendor-console` pair already running on the usual 3000/3200 on this same machine — confirmed via
+`ps`/`readlink -f /proc/<pid>/cwd` that those belong to a sibling `midnight-test` checkout, not this
+worktree, before picking different ports rather than touching them):
+- `POST /api/deploy` against a fresh disposable `api-server` → real deployed address.
+- `API_SERVER_URL=... node scripts/seed-demo.mjs` run to completion against it: **11/11 tasks newly
+  inserted**, 0 skipped (full transcript: admin bootstrap, 2 auditors + 1 HR onboarded, 3 vendors
+  approved as contractors, then `VALLEYX-01/02/03`, `RIVERTI-01`, `COMPSPUR-01/02/03`,
+  `TANKFARM-01/02`, `RIDGETRV-01/02` — the exact 11-task, 5-segment set `DEMO_TASKS`/
+  `DEMO_SEGMENTS` in `scripts/seed-demo.mjs` define).
+- `curl http://localhost:3011/api/segments` → exactly the 5 distinct segments those 11 tasks use
+  (`PL-07E-RidgeTraverse`, `PL-14N-RiverTieIn`, `PL-14N-ValleyCrossing`, `PL-22S-CompressorSpur`,
+  `PL-22S-TankFarmLateral`), sorted.
+- Loaded `vendor-console/public/page.js` **for real over HTTP**, using the project's own existing
+  `tests/task2-import-map-loader.mjs` Node module-hook technique (the same one `tests/
+  golden-vectors.mjs` already established for loading browser-targeted files unmodified) —
+  confirmed `VendorPage.segmentIds` matches the 5 segments above exactly, proving the datalist's
+  actual data source (not just the raw HTTP endpoint) is correct. One real gotcha hit and fixed in
+  the throwaway check script, not a repo bug: `page.js`'s `API_BASE` falls back to
+  `globalThis.__PAGE_BASE_URL__ ?? location.origin ?? 'http://localhost:3200'` — in a bare Node
+  import with no override set, wallets happened to load anyway (7, the full roster) because the
+  *other* session's vendor-console on :3200 answered the same-shaped request; segments came back
+  empty by the same accident, which is what exposed the missing `globalThis.__PAGE_BASE_URL__ =
+  base;` line needed before importing `page.js` in a Node harness — once set, both resolved against
+  the intended :3211 instance correctly. Not a code change to `page.js` itself; a lesson for the
+  next person writing a Node-side check against this file.
+- The second half of the done condition — "typing a novel one still submits successfully exactly as
+  before": called `VendorPage.submitTask` directly (the same function both the human form and any
+  agent tool call) with a never-before-seen segmentId (`PL-99X-New-<ms>`) through a real CONTRACTOR
+  wallet — `{ ok: true, settlementState: 'SETTLED', ... }`, a real on-chain write. Immediately
+  re-queried `GET /api/segments` and confirmed the new segmentId now appears alongside the original
+  5 — proof the list is live-derived, not a frozen snapshot or a disguised whitelist.
+- Teardown: killed both scratch processes, deleted their sqlite content-store
+  (`api-server/data/`), the scratch `scripts/seed-manifest.json` this run produced, and the
+  throwaway `/tmp` check script. `git status --short` on `pipeline-audit-contract/` showed exactly
+  the 5 intentionally-edited files before committing — no stray scratch artifacts.
+
+**What's NOT done:** the pre-existing Redis-not-running gap above (flagged, not fixed — unrelated
+to this task's actual scope, and "make Redis reachable on this host" is an infra decision, not a
+code fix this task should make unasked). No change to `reverse-index.js`/`shared-cache.js`. No
+headless-browser DOM test added for the new `<option>`-appending loop in `app.js` — same precedent
+as the existing, also-untested `wallet-select` dropdown population loop it mirrors; the actual data
+plumbing (`page.js`'s `VendorPage.segmentIds`) is the part proven live above. Tasks 4("descriptor")/
+6("browser runtime")/8("demo storyboard") in BACKLOG.md still carry their own unresolved chains from
+prior sessions — untouched, not this task's scope.

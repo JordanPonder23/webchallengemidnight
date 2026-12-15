@@ -116,6 +116,21 @@ async function handleContractStatus(req, res) {
     }
 }
 
+// ---- Segment-ID suggestions: GET /api/segments ----
+//
+// Same proxy shape as handleContractStatus above -- a plain read-through to the real
+// api-server's new GET /api/segments (segment-ID autofill task). This is a suggestion
+// list only; it never validates or blocks a submit, see page.js's VendorPage.segmentIds.
+async function handleSegments(req, res) {
+    try {
+        const upstream = await fetch(`${API_BASE}/api/segments`);
+        const body = await upstream.json();
+        sendJson(res, upstream.status, body);
+    } catch (err) {
+        sendJson(res, 200, { segmentIds: [], error: `Could not reach api-server at ${API_BASE}: ${err.message}` });
+    }
+}
+
 const MIME = {
     '.html': 'text/html; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',
@@ -237,6 +252,9 @@ const server = http.createServer(async (req, res) => {
         if (url.pathname === '/api/contract-status' && req.method === 'GET') {
             return await handleContractStatus(req, res);
         }
+        if (url.pathname === '/api/segments' && req.method === 'GET') {
+            return await handleSegments(req, res);
+        }
         if (url.pathname === '/api/tasks' && req.method === 'POST') {
             return await proxySubmitTask(req, res);
         }
@@ -260,6 +278,7 @@ server.listen(PORT, () => {
     console.log(`   Proxying signed calls to api-server at ${API_BASE}`);
     console.log(`   GET  /api/wallets for the configured test-wallet list (wallet selector).`);
     console.log(`   GET  /api/contract-status for the connected-address/chain banner.`);
+    console.log(`   GET  /api/segments for the segment-ID autofill <datalist> (suggestion only, not a whitelist).`);
     console.log(`   POST /api/tasks -- forwards a browser-signed submitTask call verbatim.`);
     console.log(`   GET  /api/tasks/:taskId -- read-back proxy (Task 30's shared-cache PENDING overlay underneath).`);
 });
