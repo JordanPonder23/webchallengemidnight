@@ -129,13 +129,24 @@ for ln in $TASKS; do
   TITLE=$(echo "$TASK_TEXT" | head -1 | sed 's/^## *//')
   log "task $N/$TOTAL: $TITLE"
 
-  # Mechanical skip enforcement: a tagged heading is skipped by the SCRIPT,
+  # Mechanical skip enforcement: a tagged task is skipped by the SCRIPT,
   # never handed to the agent at all. Do not rely on prose in the task body
   # ("blocked", "don't start without go-ahead") -- the agent runs with
   # --dangerously-skip-permissions and no human in the loop to catch it if
   # it decides otherwise. Untag the heading in BACKLOG.md to unlock a task.
-  if echo "$TITLE" | grep -qE '\[BLOCKED\]|\[REQUIRES-GO-AHEAD\]'; then
-    log "task $N: heading tagged BLOCKED/REQUIRES-GO-AHEAD - skipping without invoking agent"
+  #
+  # FIXED 2026-12-14: this used to grep only $TITLE (the heading line) for
+  # the EXACT literal "[BLOCKED]"/"[REQUIRES-GO-AHEAD]" with nothing else in
+  # the brackets. The real convention in this file has always been a
+  # free-text tag on the line AFTER the heading, e.g.
+  # "[BLOCKED until X is merged and the human untags.]" -- that never
+  # matched, on either count. Every "blocked" task got handed to the agent
+  # anyway; the only thing that ever stopped one from being built was the
+  # agent choosing to decline after reading BACKLOG.md itself. Now scans the
+  # full task body and matches a line that STARTS with "[BLOCKED" or
+  # "[REQUIRES-GO-AHEAD" (anchored, so "[UNBLOCKED ...]" does not match).
+  if echo "$TASK_TEXT" | grep -qE '^\[BLOCKED|^\[REQUIRES-GO-AHEAD'; then
+    log "task $N: tagged BLOCKED/REQUIRES-GO-AHEAD in body - skipping without invoking agent"
     {
       echo "## Task $N: $TITLE ($(date))"
       echo "SKIPPED by orchestrator (tagged heading) - agent never invoked."
