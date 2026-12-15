@@ -1,5 +1,22 @@
 # Community writeups — reusable Midnight/Compact patterns
 
+**2026-12-15 re-verification note:** this README and the three writeups below were built and
+verified on 2026-12-10 (original content below, unchanged except this note and the new section
+at the bottom). Tonight's task re-assigned the identical "Community-shareable writeup" brief;
+rather than redraft from scratch, this session checked for drift against current code first —
+`git log --oneline 9721338..HEAD` (the commit that introduced this directory) touches
+`identity-adapter/`, the segment-ID autofill, and the deployment-spike re-verification, none of
+which modify `api-server/signing.js`, `api-server/midnight-client.js`,
+`vendor-console/public/signing-browser.js`, or any package.json these writeups cite. Re-ran
+every test and version check each writeup's own "How to verify this yourself" section
+prescribes, against the real local stack. **Nothing needed fixing — all three writeups'
+evidence still holds, byte-for-byte.** See the new "Re-verification" section at the bottom for
+the exact re-run output, and NOTES.md's 2026-12-15 entry for the full trail. Per this project's
+own BACKLOG/NOTES discipline (task headings move to "Done / retired" only after an explicit
+human go-ahead, unless the task's own text pre-authorizes it — the "Community-shareable
+writeup" heading does neither), BACKLOG.md's heading is left in the active list rather than
+moved, same as the Deployment-spike task's own 2026-12-15 re-verification handled it.
+
 Three self-contained writeups distilled out of this hackathon fork
 (`pipeline-audit-contract/`, a Midnight-based pipeline-maintenance audit
 trail). Each one stands alone: a stranger with no context on this repo
@@ -93,3 +110,61 @@ proof-server `:6300`) up and healthy:
 Exact commands are in each writeup's own "How to verify this yourself"
 section — copy-pasteable, no project-specific setup beyond cloning this
 repo and having the stack up.
+
+## Re-verification — 2026-12-15, against current code (drift check)
+
+Stack confirmed healthy first, not assumed (`podman ps`): node `:9944`
+`/health` → `200`, indexer `:8088` `/ready` → `200`, proof-server `:6300`
+`/health` → `200`.
+
+Version pins re-checked by reading the actual installed packages, not
+re-asserted from memory: `compactc --version` → `0.31.0` (unchanged);
+`compact --version` → `0.5.3`, managed compiler `0.36.1` active, `0.37.0`
+available (same two-install mix-up as before, still unchanged — this
+session did not recompile anything, same reasoning as 2026-12-10). Root
+`package.json` vs. `api-server/`'s own resolved `node_modules` versions
+for every wallet-sdk-* / compact-runtime / ledger-v8 / onchain-runtime-v3
+package in the table above: all identical to what's documented, re-read
+directly from each package's own `package.json`, not diffed against a
+cached note.
+
+Every test each writeup's own "How to verify this yourself" section
+names, re-run tonight, same pass counts as 2026-12-10:
+
+```
+$ node tests/golden-vectors.mjs
+69 passed, 0 failed (golden-vectors.mjs)
+
+$ node tests/fast-verify.mjs
+14 passed, 0 failed (fast-verify.mjs)
+
+$ node tests/task2-e2e.mjs
+  PASS  deploy succeeded
+  PASS  bootstrap admin succeeded
+  PASS  onboard auditor succeeded
+  PASS  add contractor succeeded
+  PASS  submit task succeeded
+  PASS  browser-derived pubkey matches Node-derived pubkey for the same seed
+  PASS  browser-signed auditor comparator read (Task 29e) succeeded end-to-end
+  PASS  content store holds this task's real content
+  PASS  independently recomputed commitment ... matches the real on-chain commitment
+  PASS  the comparator route's own recomputedCommitment/verified agree with this independent recompute
+  PASS  GUI server stdout/stderr contains no seed/private-scalar material
+11 passed, 0 failed (task2-e2e.mjs)
+```
+
+Writeup 3's specific grep claim re-run directly, not just inferred from
+the version number matching: `grep -n "Intent.deserialize"
+api-server/node_modules/@midnight-ntwrk/wallet-sdk-facade/dist/index.js`
+→ no matches tonight either, same as 2026-12-10.
+
+**Did not re-run** the diagnostic `signRecipe()` bypass experiment itself
+(writeup 3's live disproof) — that one requires editing and reverting
+production signing code mid-task, which this session judged unnecessary
+to repeat since nothing in `api-server/midnight-client.js` or the SDK's
+resolved version changed since the original run (confirmed via `git log`
+above). If a future session finds that file has changed, re-run that
+specific experiment before trusting writeup 3's claim again.
+
+**Conclusion: no drift.** All three writeups' evidence, version tables,
+and code excerpts still match this fork's actual current state exactly.

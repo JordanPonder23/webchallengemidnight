@@ -1137,3 +1137,88 @@ product decision, not shipped blind). VPS sizing still a reasoned floor, not ben
 four §7 open questions (testnet node URL scheme, Preview faucet funding flow, `additionalFee
 Overhead` on Preview, block-limit ceiling on a fresh node image) are unchanged — not re-attempted
 tonight, since nothing in tonight's work touched a real testnet or a fresh node image.
+
+### 2026-12-15 — Overnight loop: Community-shareable writeup — re-verified against current code, no drift found
+
+Handed tonight's "Community-shareable writeup" task. Checked before assuming "already done"
+meant "nothing to do," same discipline as tonight's earlier Deployment-spike entry above: `git
+log --oneline -- community/` showed the directory (`README.md` plus three writeups) was already
+built and committed on 2026-12-10 (`9721338`, merged via `cb6a457`) — all four done conditions
+from BACKLOG.md's task text (three self-contained writeups, problem/versions/code/what-bit-us
+shape, Devpost link targets, committed) already met. `git log --oneline 9721338..HEAD --
+pipeline-audit-contract api-server identity-adapter` showed exactly three real commits since:
+the segment-ID autofill, the agent identity adapter, and tonight's earlier deployment-spike
+re-verification — none of which touch `api-server/signing.js`, `api-server/midnight-client.js`,
+`vendor-console/public/signing-browser.js`, or any `package.json` the three writeups cite. So
+the real job tonight was a drift check against current code, not a restatement of work already
+proven — same shape as the Deployment-spike re-verification earlier tonight.
+
+No `docs/midnight-context/` directory exists anywhere findable from this worktree or one level
+up (`find . -iname '*midnight-context*'` empty here; the identity-adapter session's 2026-12-15
+entry above locates it at `/home/claudekaren/projects/docs/midnight-context/` relative to this
+fork's own worktree root, but that path does not exist either on this run — flagging per CLAUDE.md
+rule 4, not guessing past it). This task wrote no new Compact/SDK code and asked no new
+version-sensitive API question — every version claim re-verified below came from reading this
+fork's own installed packages/config files directly, not from training memory, so rule 2/3's
+"run /midnight-verify:verify first" did not apply; still, the missing directory is a real gap for
+whichever task next actually needs it, worth a human's attention.
+
+**Verified the real stack was healthy first** (`podman ps`): node `:9944` `/health` → `200`,
+indexer `:8088` `/ready` → `200`, proof-server `:6300` `/health` → `200`.
+
+**Re-ran every check each writeup's own "How to verify this yourself" section prescribes,
+against the real stack, not mocked:**
+- `node tests/golden-vectors.mjs` → **69 passed, 0 failed** (writeup 1) — identical count to
+  2026-12-10.
+- `node tests/fast-verify.mjs` → **14 passed, 0 failed** (writeup 2) — identical count.
+- `node tests/task2-e2e.mjs` → **11 passed, 0 failed** (writeup 1's and 3's shared on-chain
+  proof) — identical count; a real deploy + bootstrap + onboard + addContractor + submitTask,
+  browser-signed throughout, server stdout/stderr grepped for key material afterward and found
+  none, same as the original run.
+- `grep -n "Intent.deserialize" api-server/node_modules/@midnight-ntwrk/wallet-sdk-facade/dist/index.js`
+  → no matches tonight either — writeup 3's specific "the bug's mechanism is gone from this
+  resolved version" claim still holds.
+- Version pins re-checked by reading the actually-installed packages directly, not by trusting
+  the README's table: `compactc --version` → `0.31.0`; `compact --version` → `0.5.3` with managed
+  compiler `0.36.1` active and `0.37.0` available (same two-separate-installs situation as
+  2026-12-10, still correctly distinguished in the README, still not acted on — no recompile,
+  same reasoning as the original session: recompiling risks new `.zkir`/prover/verifier keys
+  nothing in this task needs to touch); every `@midnight-ntwrk/wallet-sdk-*`, `compact-runtime`,
+  `onchain-runtime-v3`, `ledger-v8` version in the README's table, re-read from each package's own
+  resolved `package.json` (root vs. `api-server/`'s own override, vs. `contract/`'s own override)
+  — all byte-identical to what's documented, nothing drifted.
+
+**Did not re-run** writeup 3's live diagnostic bypass experiment (temporarily swapping
+`signTransactionIntents()` for the SDK's native `signRecipe()` in `api-server/midnight-client.js`
+to disprove the inherited bug still reproduces) — judged unnecessary to repeat since `git log`
+confirmed that exact file and its resolved SDK version are unchanged since the original run; noted
+explicitly in the README's new section that a future session should re-run it if that file ever
+changes, rather than silently continuing to trust a stale disproof forever.
+
+**Result: no drift, nothing in the three writeups needed a content fix.** Updated
+`community/README.md` only: a short re-verification note at the top (same pattern as tonight's
+earlier `DEPLOYMENT-PLAN.md` update) plus a new "Re-verification — 2026-12-15" section at the
+bottom with the exact re-run output above. The three writeup files themselves
+(`01-browser-signing-recipe.md`, `02-fast-verify-pattern.md`,
+`03-signrecipe-preproof-workaround.md`) are untouched — every claim in them re-checked true,
+nothing to correct.
+
+**BACKLOG.md left unchanged, deliberately, same reasoning as tonight's Deployment-spike
+entry:** the "Community-shareable writeup" heading carries no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]`
+tag and no explicit "no go-ahead needed" pre-authorization clause in its own text either. Per
+this project's BACKLOG/NOTES discipline, task headings move to "Done / retired" only after an
+explicit human go-ahead for that specific task, unless pre-authorized in the task's own text —
+this was left in the active list, same as it apparently was left on 2026-12-10 too (same heading,
+same reasoning, confirmed by its continued presence there for five days with fully-passing,
+committed, and now twice-independently-re-confirmed work behind it). Flagging this explicitly for
+the human, same as tonight's Deployment-spike entry flagged its own task: **the task's own done
+condition is fully met and has been independently re-confirmed twice now**; whether to move the
+heading to Done is a human call this session is not making unilaterally.
+
+**What's NOT done:** no new writeup content, no fourth writeup added for the newer
+`identity-adapter/` artifact (out of scope — the task brief names exactly three patterns:
+browser-signing recipe, fast-verify, signRecipe/pre-proof workaround; `identity-adapter` is a
+real, related, newer artifact but adding a writeup for it is a scope expansion this task's own
+text doesn't ask for, so it was left for a future, explicitly-scoped task rather than folded in
+here). Did not chase the `docs/midnight-context/` gap noted above beyond flagging it. Tasks
+4/5/6/8 in BACKLOG.md (descriptor/runtime/demo chain) untouched, same as every prior session.
