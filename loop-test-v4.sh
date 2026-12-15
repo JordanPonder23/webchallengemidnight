@@ -85,6 +85,32 @@ for port in 9944 8088 6300; do
     || log "WARN port $port not answering yet - wallet errors may cascade if stack is half-up"
 done
 
+# MCP servers (playwright, fetch, octocode-mcp) are left ENABLED for the
+# agent -- not on DENY_RULES, deliberately (2026-12-15 decision). They are
+# npx/uvx-launched stdio servers, which means their FIRST invocation ever
+# has to download the package before it can speak the MCP handshake --
+# exactly what caused octocode-mcp to report a 30s CONNECT_TIMEOUT earlier
+# today, resolved only by a manual /mcp retry once the package was cached.
+# An unattended run has no one to retry for it, so pre-warm each package
+# here (best-effort -- a warmup failure is logged, never fails preflight;
+# the real session may still connect fine, or may not, but at least the
+# attempt is made and visible in the log instead of silently skipped).
+MCP_WARM_LOG="$RUN_DIR/logs/mcp-warmup.log"
+: > "$MCP_WARM_LOG"
+log "preflight: pre-warming MCP server packages (cold npx/uvx install is a known connect-timeout cause)"
+while IFS= read -r mcp_cmd; do
+  log "preflight: mcp warmup -> $mcp_cmd"
+  if timeout 60 bash -c "$mcp_cmd" </dev/null >>"$MCP_WARM_LOG" 2>&1; then
+    log "preflight: mcp warmup ok -> $mcp_cmd"
+  else
+    log "WARN: mcp warmup failed/timed out (package may still be cached enough to connect) -> $mcp_cmd"
+  fi
+done <<'MCP_WARMUP_CMDS'
+npx -y @playwright/mcp@latest --version
+uvx mcp-server-fetch --help
+npx -y octocode-mcp --version
+MCP_WARMUP_CMDS
+
 [[ -f "$BACKLOG_SOURCE" ]] || fail "no BACKLOG.md at $BACKLOG_SOURCE - write tasks before bed"
 grep -q '^## Task' "$BACKLOG_SOURCE" || fail "BACKLOG.md has no '## Task' headings - nothing to do"
 [[ -f "$PROJECT_CONTEXT" ]] || fail "no PROJECTCONTEXT.md at $PROJECT_CONTEXT - write it before running the loop"
