@@ -86,6 +86,30 @@ Done condition: a single browser page, cold-started per NOTES.md, where a human 
 capability end-to-end through the real chain path, plus a scripted browser test (the suite already
 loads real WASM over HTTP — follow that pattern). Committed.
 
+## Task: Segment ID autofill on vendor-console — no human go-ahead needed, independent of the agentic chain
+
+Confirmed 2026-12-14, live conversation: `segmentId` (`contract/src/pipeline2.compact`, `Bytes<32>`
+on `submitTask`) has **no existence check at all** — there is no `Segment` ledger map/struct anywhere
+in the contract, nothing cross-references it against a registry, and it's just one of the fields
+hashed into the task's commitment (`submitTaskDigest(taskId, segmentId, ...)`). Typing a brand-new
+string silently creates a new "segment" as a side effect — segments are emergent from usage, not a
+first-class entity. The only segment-aware read today is `GET /api/segments/:segmentId/tasks`
+(`api-server/server.js:1577`), and it requires already knowing a real ID — there is no endpoint that
+lists every distinct segmentId that's ever been used.
+
+Build: (1) a small new read endpoint (e.g. `GET /api/segments`) returning the distinct segmentIds
+seen so far — either a scan over content-store task records, or a new Redis set following the same
+pattern `api-server/reverse-index.js` already uses for segment→tasks, implementer's call; (2) wire
+`vendor-console/public/index.html`'s `#form-segment-id` field to a `<datalist>` populated from that
+endpoint on page load, so real segments (e.g. `PL-14N-ValleyCrossing`, `PL-22S-CompressorSpur`) are
+one click away. **Do not make this a hard whitelist** — free typing of a new segmentId must keep
+working exactly as it does today; this is a convenience suggestion list, not new validation. If the
+implementer thinks a hard whitelist is actually the right product call, flag it as an open question
+instead of silently deciding either way.
+
+Done condition: opening vendor-console's submit form shows every segmentId used by the 11 seeded
+demo tasks as suggestions, typing a novel one still submits successfully exactly as before, committed.
+
 ## Task: Deployment spike — find every blocker between this repo and a public URL
 
 Do not attempt actual public deployment overnight (no push, no remote anything). Instead: produce
