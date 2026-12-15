@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peer composition — vendor calls auditor</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1a1a1a; --muted: #6b7280; --surface: #f3f4f6;
+    --accent: #b45309; --accent2: #1d4ed8; --accent3: #7c3aed;
+  }
+  :root:not([data-theme="light"]) {
+    @media (prefers-color-scheme: dark) {
+      --bg: #15181c; --fg: #e8e8e8; --muted: #9aa1ab; --surface: #20242a;
+      --accent: #f59e0b; --accent2: #60a5fa; --accent3: #a78bfa;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15181c; --fg: #e8e8e8; --muted: #9aa1ab; --surface: #20242a;
+    --accent: #f59e0b; --accent2: #60a5fa; --accent3: #a78bfa;
+  }
+  html, body { background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; margin: 0; padding: 0; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  h2.fig-title { font-size: 1rem; margin: 0 0 2px; }
+  p.lede { color: var(--muted); font-size: 0.95rem; margin-top: 0; max-width: 860px; line-height: 1.5; }
+  figure { margin: 36px 0; padding: 0; }
+  figure svg { width: 100%; height: auto; display: block; color: var(--fg); }
+  figcaption { margin-top: 10px; font-size: 0.88rem; color: var(--muted); line-height: 1.5; max-width: 960px; }
+  .box-fill { fill: var(--surface); }
+  .box-stroke { fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .box-stroke-amber { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 5; }
+  .box-stroke-blue { fill: none; stroke: var(--accent2); stroke-width: 1.5; }
+  .box-stroke-purple { fill: none; stroke: var(--accent3); stroke-width: 1.5; }
+  text { font-size: 12.5px; }
+  .label { font-size: 11px; fill: var(--muted); }
+  .label-blue { font-size: 11px; fill: var(--accent2); }
+  .title-text { font-weight: 600; }
+  .note { font-size: 10.5px; fill: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Peer composition — vendor-console calls auditor-gui (decided 2026-12-14)</h1>
+  <p class="lede">
+    Resolves <code>SPEC-GAP-ANALYSIS.md §1.4</code>'s open ambiguity: no stub
+    third site. These are already two real, separately-hosted agentic sites
+    with real business logic — the demo makes them actually talk to each
+    other, satisfying CHALLENGE-REQS.md item 5 and the spec's peer-composition
+    protocol with substance instead of a disconnected stub.
+  </p>
+
+  <figure>
+    <h2 class="fig-title">Cross-origin peer load, step by step</h2>
+    <svg viewBox="0 0 1080 560" role="img"
+         aria-label="A human drives vendor-console's front_man agent in their browser. After a signed submitTask call settles, the front_man asks consent to load auditor-gui's published agent network from the second origin. On approval, it retrieves agent-manifest.json and the resolved network JSON from auditor-gui over CORS, instantiates the auditor agent locally inside the vendor page, and runs an independent re-verification using the caller's own router and BYOK key, which never reaches the peer origin.">
+
+      <!-- Human -->
+      <rect class="box-fill box-stroke" x="20" y="40" width="200" height="70" rx="6"/>
+      <text class="title-text" x="120" y="68" text-anchor="middle">Human (front_man operator)</text>
+      <text class="note" x="120" y="86" text-anchor="middle">one browser tab, BYOK key local</text>
+
+      <!-- Origin A box -->
+      <rect x="260" y="20" width="400" height="220" rx="10" fill="none" stroke="var(--accent2)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <text class="label-blue" x="280" y="40">Origin A — vendor-console :3200</text>
+
+      <rect class="box-fill box-stroke" x="280" y="60" width="170" height="80" rx="6"/>
+      <text class="title-text" x="365" y="86" text-anchor="middle">front_man</text>
+      <text x="365" y="104" text-anchor="middle">pipeline_vendor_assistant</text>
+      <text class="note" x="365" y="122" text-anchor="middle">tool: submitTask (signed)</text>
+
+      <rect class="box-fill box-stroke" x="470" y="60" width="170" height="80" rx="6"/>
+      <text class="title-text" x="555" y="86" text-anchor="middle">Identity adapter</text>
+      <text x="555" y="104" text-anchor="middle">Jubjub keypair, callerKey</text>
+      <text class="note" x="555" y="122" text-anchor="middle">same path as a human's</text>
+
+      <rect class="box-fill box-stroke-amber" x="280" y="160" width="360" height="60" rx="6"/>
+      <text class="title-text" x="460" y="182" text-anchor="middle">peer-loader (vendored remote.js/mcp.js/engine.js)</text>
+      <text class="note" x="460" y="200" text-anchor="middle">consent prompt before any third-party origin is contacted</text>
+
+      <!-- Origin B box -->
+      <rect x="720" y="20" width="340" height="220" rx="10" fill="none" stroke="var(--accent3)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <text style="fill:var(--accent3)" class="label" x="740" y="40">Origin B — auditor-gui :3100</text>
+
+      <rect class="box-fill box-stroke-purple" x="740" y="60" width="300" height="70" rx="6"/>
+      <text class="title-text" x="890" y="86" text-anchor="middle">agent-manifest.json + network JSON</text>
+      <text class="note" x="890" y="104" text-anchor="middle">public GET, CORS enabled, front_man = pipeline_auditor_assistant</text>
+
+      <rect class="box-fill box-stroke-purple" x="740" y="150" width="300" height="70" rx="6"/>
+      <text class="title-text" x="890" y="176" text-anchor="middle">tool: /api/audit/* re-verification</text>
+      <text class="note" x="890" y="194" text-anchor="middle">recompute commitment, compare to chain</text>
+
+      <!-- Chain row -->
+      <rect class="box-fill box-stroke" x="280" y="280" width="780" height="70" rx="6"/>
+      <text class="title-text" x="670" y="306" text-anchor="middle">Midnight chain — access-gated circuits, persistentCommit only</text>
+      <text class="note" x="670" y="324" text-anchor="middle">no recoverable content ever touches this layer, for either agent</text>
+
+      <!-- instantiated-locally box -->
+      <rect class="box-fill box-stroke-purple" x="280" y="380" width="360" height="70" rx="6"/>
+      <text class="title-text" x="460" y="406" text-anchor="middle">Auditor agent — instantiated LOCALLY</text>
+      <text class="note" x="460" y="424" text-anchor="middle">runs inside the vendor page, caller's router/keys govern it</text>
+
+      <!-- result -->
+      <rect class="box-fill box-stroke" x="280" y="470" width="360" height="60" rx="6"/>
+      <text class="title-text" x="460" y="492" text-anchor="middle">Result shown in the same tab</text>
+      <text class="note" x="460" y="510" text-anchor="middle">human sees submit + independent verify, one screen, one story</text>
+
+      <!-- Arrows -->
+      <defs>
+        <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+        </marker>
+      </defs>
+      <line x1="220" y1="75" x2="278" y2="95" class="box-stroke" marker-end="url(#ar2)"/>
+      <line x1="450" y1="100" x2="468" y2="100" class="box-stroke" marker-end="url(#ar2)"/>
+      <line x1="365" y1="140" x2="365" y2="158" class="box-stroke" marker-end="url(#ar2)"/>
+      <text class="label" x="378" y="150">1. signed submitTask settles</text>
+      <line x1="640" y1="190" x2="738" y2="95" class="box-stroke-amber" marker-end="url(#ar2)"/>
+      <text class="label" x="705" y="130" text-anchor="end">2. consent → GET manifest + network (CORS)</text>
+      <line x1="890" y1="130" x2="460" y2="378" class="box-stroke-purple" marker-end="url(#ar2)"/>
+      <text class="label" x="660" y="250" text-anchor="middle">3. instantiate peer network locally</text>
+      <line x1="890" y1="220" x2="670" y2="278" class="box-stroke-purple" marker-end="url(#ar2)"/>
+      <line x1="460" y1="350" x2="460" y2="378" class="box-stroke" marker-end="url(#ar2)"/>
+      <text class="label" x="475" y="368">4. recompute + compare</text>
+      <line x1="460" y1="450" x2="460" y2="468" class="box-stroke" marker-end="url(#ar2)"/>
+    </svg>
+    <figcaption>
+      <strong>Key constraint, per spec §5:</strong> the BYOK key (if active) stays
+      in the vendor page the whole time — it is attached only to the caller's
+      selected router and is never placed in the peer request, the peer's
+      manifest, or any trace. The peer (auditor-gui) supplies only declarative
+      data (its manifest + network JSON); no publisher code from auditor-gui
+      executes — the caller's own runtime runs the auditor agent's logic.
+      Direction is one-way for this hackathon (vendor → auditor); the reverse
+      (auditor-gui loading the vendor's network) is explicitly deferred, not
+      built, to keep scope to the deadline.
+    </figcaption>
+  </figure>
+</main>
+</body>
+</html>

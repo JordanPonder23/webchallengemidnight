@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live demo runbook</title>
+<style>
+  :root { --bg: #ffffff; --fg: #1a1a1a; --muted: #6b7280; --surface: #f3f4f6; --accent2: #1d4ed8; --code-bg: #0f172a; --code-fg: #e2e8f0; }
+  :root:not([data-theme="light"]) {
+    @media (prefers-color-scheme: dark) { --bg: #15181c; --fg: #e8e8e8; --muted: #9aa1ab; --surface: #20242a; --accent2: #60a5fa; --code-bg: #0b0e13; --code-fg: #d7e0ea; }
+  }
+  :root[data-theme="dark"] { --bg: #15181c; --fg: #e8e8e8; --muted: #9aa1ab; --surface: #20242a; --accent2: #60a5fa; --code-bg: #0b0e13; --code-fg: #d7e0ea; }
+  html, body { background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; margin: 0; padding: 0; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  p.lede { color: var(--muted); font-size: 0.95rem; margin-top: 0; max-width: 860px; line-height: 1.5; }
+  .step { display: flex; gap: 16px; margin: 22px 0; align-items: flex-start; }
+  .num { flex: 0 0 34px; height: 34px; border-radius: 50%; background: var(--surface); color: var(--accent2); font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 0.95rem; }
+  .step-body { flex: 1; border-left: 2px solid var(--surface); padding-left: 16px; padding-bottom: 6px; }
+  .step-body h3 { margin: 2px 0 4px; font-size: 1rem; }
+  .step-body p { margin: 4px 0; color: var(--muted); font-size: 0.88rem; line-height: 1.5; }
+  pre { background: var(--code-bg); color: var(--code-fg); padding: 10px 14px; border-radius: 6px; overflow-x: auto; font-size: 0.82rem; margin: 8px 0; }
+  code.inline { background: var(--surface); padding: 1px 5px; border-radius: 4px; font-size: 0.85em; }
+  .check { color: var(--accent2); font-weight: 600; }
+  .future { opacity: 0.75; }
+  .tag { display: inline-block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--accent2); border: 1px solid var(--accent2); border-radius: 10px; padding: 1px 8px; margin-left: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Live demo runbook — recreate the working POC yourself</h1>
+  <p class="lede">
+    Exact commands, sourced from <code>loop-test-v4.sh</code>, <code>api-server/server.js</code>,
+    <code>vendor-console/server.js</code>, <code>auditor-gui/server.js</code>, and
+    <code>scripts/seed-demo.mjs</code> — not reconstructed from memory. Run from
+    <code>openAgenticWebChallenge/midnight-test/pipeline-audit-contract/</code> unless noted.
+    Steps 1–6 work <strong>today</strong>. Step 7 is the peer-composition demo this
+    session just scoped (<code>11-agentic-peer-composition.html</code>) — it needs the
+    identity adapter / descriptor / runtime tasks built first.
+  </p>
+
+  <div class="step">
+    <div class="num">1</div>
+    <div class="step-body">
+      <h3>Bring up the Midnight stack <span class="check">cold-start every time</span></h3>
+      <p>Never trust a stack left over from a previous session — this project's own rule, earned from real indexer crash-loop incidents.</p>
+      <pre>cd ../midnight-local-dev
+docker compose -f standalone.yml up -d
+# wait for: node :9944, indexer :8088 (/api/v4/graphql), proof-server :6300</pre>
+      <p>Verify before blaming code: <code class="inline">curl localhost:8088/api/v4/graphql</code> should respond, not connection-refused. If the indexer reports "healthy" but doesn't actually answer, <code class="inline">docker restart midnight-indexer</code> — a known, documented flakiness, not your fault.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">2</div>
+    <div class="step-body">
+      <h3>Start the api-server</h3>
+      <pre>cd pipeline-audit-contract
+node api-server/server.js
+# listens on :3000 by default (PORT env to override)</pre>
+      <p>Watch for "wallet synced" in the log before moving on — if it hangs on "Waiting for wallet sync," that's the indexer, go back to step 1.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">3</div>
+    <div class="step-body">
+      <h3>Seed the demo world</h3>
+      <pre>node scripts/seed-demo.mjs
+# targets http://localhost:3000 by default
+# bootstraps ADMIN, onboards 2 auditors, approves 3 vendors,
+# submits 11 tasks across every real Status (PENDING/COMPLETED/FAILED)</pre>
+      <p>Idempotent — safe to re-run. It deploys a fresh contract only if the target api-server doesn't already have one.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">4</div>
+    <div class="step-body">
+      <h3>Start both frontends, in separate terminals</h3>
+      <pre>node vendor-console/server.js   # :3200 — submitTask + optimistic UI
+node auditor-gui/server.js      # :3100 — comparator view</pre>
+      <p>These are two genuinely separate origins — that's what makes step 7 a real peer-composition demo later, not a staged one.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">5</div>
+    <div class="step-body">
+      <h3>Demo beat: vendor submits a signed update</h3>
+      <p>Open <code class="inline">http://localhost:3200</code>. Pick a task, edit it, submit. Narrate: this is a new <em>version</em> row, signed with a Jubjub keypair, and only a one-way commitment — never the content — goes on chain. Expect ~20–30s for settlement; the UI is optimistic (pending→settled), so don't let the camera sit on a spinner — talk through what's happening instead.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">6</div>
+    <div class="step-body">
+      <h3>Demo beat: auditor independently verifies</h3>
+      <p>Open <code class="inline">http://localhost:3100</code>. Pull the same record; the GUI recomputes <code class="inline">commit(value, salt)</code> from the content store and compares it against the chain's own commitment — no decryption, no shared secret. To make the "tamper" beat land, edit a value directly in the content-store DB (not through the API) and re-run reconciliation — it should flag the exact version as a mismatch.</p>
+      <pre>node --input-type=module -e "
+import { configureReconciliation, runReconciliationPass } from './api-server/reconciliation.js';
+// configureReconciliation({ getLedgerState, getLedgerStateAtTx }) first —
+// wire these to the same chain client api-server/server.js already uses.
+await runReconciliationPass();
+"</pre>
+      <p>Normally this runs on its own schedule via <code class="inline">startReconciliationScheduler()</code>, already wired into <code class="inline">api-server/server.js</code> — for the demo you likely just want to watch the server log around the moment you corrupt a row, not invoke this by hand.</p>
+    </div>
+  </div>
+
+  <div class="step future">
+    <div class="num">7</div>
+    <div class="step-body">
+      <h3>Demo beat: cross-site peer call <span class="tag">not built yet</span></h3>
+      <p>Once the identity adapter, descriptor, and browser runtime tasks land: stay in the <code class="inline">:3200</code> tab after step 5, trigger the front_man's "verify independently" action, approve the one-time consent prompt, and watch it retrieve <code class="inline">:3100</code>'s real agent network live and run the re-verification <em>inside the vendor tab</em> — one screen, two agents, no page navigation. This is the single beat worth rehearsing most: it's the only part of the demo that actually shows "agentic," not just "blockchain app with a nice UI."</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">✓</div>
+    <div class="step-body">
+      <h3>Before you go on stage / hit record</h3>
+      <p>Run the full sequence once, start to finish, on a cold stack, the day before — not just once weeks ago. Known sharp edges to rehearse around: the ~20–30s settlement latency (talk, don't wait), the indexer's occasional crash-loop (know the restart command cold), and DUST sufficiency if you've been running a lot of demo reps against the same wallet (check balance, don't assume).</p>
+    </div>
+  </div>
+</main>
+</body>
+</html>
