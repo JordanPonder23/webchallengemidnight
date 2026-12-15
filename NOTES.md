@@ -1046,3 +1046,94 @@ as the existing, also-untested `wallet-select` dropdown population loop it mirro
 plumbing (`page.js`'s `VendorPage.segmentIds`) is the part proven live above. Tasks 4("descriptor")/
 6("browser runtime")/8("demo storyboard") in BACKLOG.md still carry their own unresolved chains from
 prior sessions — untouched, not this task's scope.
+
+### 2026-12-15 — Overnight loop: Deployment spike — re-verified against current code, no drift found
+
+Handed tonight's "Deployment spike" task, dispatched with the exact same brief as the
+2026-12-10 session that already built it (`DEPLOYMENT-PLAN.md`, `scripts/build-release.mjs`,
+`scripts/midnight-stack-supervisor.sh` — commit `ad21081`, merged). Checked before assuming
+"already done" meant "nothing to do": `git log --oneline ad21081..HEAD -- api-server
+vendor-console auditor-gui identity-adapter contract` showed exactly two real commits since
+then — the agent identity adapter and the segment-ID autofill (both above, both 2026-12-15) —
+so the real job tonight was a drift check against current code, not a restatement of work
+already proven. Read `docs/midnight-context/00-CLAUDE-INDEX.md` and `02-toolchain.md` first per
+CLAUDE.md's Midnight rules, since this task touches the live stack's health/restart behavior
+(no Compact/circuit/SDK code was written, so the version-sensitive-API verify rules didn't
+otherwise apply).
+
+**Verified the real stack was healthy before touching anything** (node :9944 `/health` → 200,
+indexer :8088 `/ready` → 200 plus a live GraphQL query returning a real block height, proof-
+server :6300 `/health` → 200) — confirmed via `podman ps`, not assumed from a stale prior
+session's note.
+
+**Re-ran the full dry run end to end, on scratch ports** (3012 api-server / 3212 vendor-console
+/ 3112 auditor-gui — ports 3000/3200/3100 on this host are a **sibling worktree's**
+(`openAgenticWebChallenge/midnight-test`) own live processes, confirmed via `readlink -f
+/proc/<pid>/cwd` before picking different ports, same precedent the segment-autofill session
+used):
+
+- `node scripts/build-release.mjs` — built clean, same output shape as the original run, no new
+  `node_modules` resolution bug (the documented ledger-v8-class trap from the original run's own
+  first draft did not recur, since the fix is already in the committed script).
+- Bundled `api-server` booted with `env -u DEBUG_MODE`: `GET /api/debug/circuit-calls` → `404`,
+  `POST /api/deploy` → a real new on-chain address (`9255b6f7...`), confirming debug lockdown
+  and a real deploy still both work from the pruned bundle tonight, not just on 2026-12-10.
+- Both bundled GUIs served (200s); `GET /api/contract-status` **and the new `GET /api/segments`**
+  (added since the original run, not present when this plan was first written) both proxied
+  correctly through `vendor-console` to the bundled `api-server` — the new route needed zero
+  accommodation in the bundling/proxy logic, which is itself the useful confirmation.
+- CORS (`Access-Control-Allow-Origin: *` on `agent-manifest.json`, confirmed absent on
+  `/api/contract-status`) and CSP (`runtime/sandbox-worker.js`'s exact policy string) re-checked
+  byte-for-byte via fresh `curl -D -` against tonight's bundle — unchanged.
+- `scripts/midnight-stack-supervisor.sh`, pointed at the scratch ports via its own env-var
+  overrides (`API_PORT`/`VENDOR_PORT`/`AUDITOR_PORT`) — all 6 checks `OK`, `exit 0`.
+- Full `scripts/seed-demo.mjs` against the bundle's running `api-server` over real HTTP, start to
+  finish, `DEBUG_MODE` unset throughout: admin bootstrap, 2 auditors + 1 HR onboarded, 3 vendors
+  approved as contractors, **11/11 tasks newly inserted**, every `Status` the contract supports
+  represented (`VALLEYX-01/02/03`, `RIVERTI-01`, `COMPSPUR-01/02/03`, `TANKFARM-01/02`,
+  `RIDGETRV-01/02`) — each a real Schnorr-signed payload, a real PLONK proof from the bundled
+  `contract/src/pipeline2-out/keys/*`, and a real settled on-chain transaction. `GET
+  /api/segments` afterward returned exactly the 5 distinct segments those 11 tasks use, proxied
+  correctly through the bundle. This is the done condition's smoke test, re-satisfied against
+  the real stack tonight, not mocked, not just re-asserted from the old run's log.
+
+**Result: no drift, nothing needed fixing.** Neither script nor the plan's own claims needed a
+single edit beyond the two additive notes below.
+
+**Teardown, confirmed clean:** killed the three scratch processes; removed the bundle
+(`dist/`), the scratch leveldb private-state dir this run's own `MIDNIGHT_DB_NAME=deploy-spike-
+dryrun` override created at `pipeline-audit-contract/deploy-spike-dryrun/` (a new env var this
+session needed, since running on non-default ports required a non-default DB name too — the
+original 2026-12-10 run didn't need this, worth noting for the next person re-running on
+scratch ports), and the scratch `seed-manifest.json`. `git status --short` showed a clean
+worktree both before touching anything and after teardown. Node/indexer/proof-server were
+never restarted or otherwise touched — confirmed healthy identically before and after.
+**Found, not mine to touch:** a pre-existing, untracked (gitignored) `pipeline-audit-
+contract/deployed-address.json` from an earlier deploy this evening (timestamp 2026-12-15
+04:24:21Z, address `81be440b...`), predating this task's own 04:39Z deploy (address
+`9255b6f7...`) — confirmed by timestamp and address mismatch that my own dry run never read or
+wrote it, left it exactly as found.
+
+**Updated `DEPLOYMENT-PLAN.md`:** added a short re-verification note up top and a new §6.4
+("Re-verification — 2026-12-15") documenting the above, immediately after §6.3's original dry
+run — the original content is otherwise untouched, per this project's "don't silently reconcile,
+write up the diff" discipline.
+
+**BACKLOG.md left unchanged, deliberately:** the "Deployment spike" heading has no `[BLOCKED]`/
+`[REQUIRES-GO-AHEAD]` tag and no explicit "no go-ahead needed" pre-authorization clause in its
+own text either (unlike the segment-ID autofill task, which had the latter). Per this project's
+BACKLOG/NOTES discipline — task headings move to "Done / retired" only after an explicit human
+go-ahead for that specific task, unless pre-authorized in the task's own text — this was left in
+the active list both tonight and, apparently, on 2026-12-10 (same heading, same reasoning,
+confirmed by its continued presence there for five days with fully-passing, committed work
+behind it). Flagging this explicitly for the human: **the task's own done condition is fully
+met and has been independently re-confirmed twice now**; whether to move the heading to Done is
+a human call this session is not making unilaterally.
+
+**What's NOT done, same as 2026-12-10, still true:** actual public deployment (correctly out of
+scope, never attempted — no push/remote/clone from this worktree). systemd units not installed
+or tested (no systemd in this worktree). Page-level CSP for `index.html` not applied (still a
+product decision, not shipped blind). VPS sizing still a reasoned floor, not benchmarked. The
+four §7 open questions (testnet node URL scheme, Preview faucet funding flow, `additionalFee
+Overhead` on Preview, block-limit ceiling on a fresh node image) are unchanged — not re-attempted
+tonight, since nothing in tonight's work touched a real testnet or a fresh node image.

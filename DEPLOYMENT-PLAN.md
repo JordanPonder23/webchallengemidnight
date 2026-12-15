@@ -3,12 +3,26 @@
 **Scope note, read first:** BACKLOG.md's task brief describes "the three frontends." As of
 this writing only **two** exist and are servable: `vendor-console` and `auditor-gui`. The
 third — the browser-runtime "agent playground" (BACKLOG.md task 6) — is still `[BLOCKED]`
-and has not been built (see NOTES.md's three most recent Agent Log entries, all from
-tonight, all declining tasks 4/5/6 for the same unmet-precondition reason). This plan covers
-the two real frontends in full and notes, in §1, exactly how the third slots into the same
-topology once it exists. This is a documentation mismatch between the task brief and the
-repo's actual state at the time this plan was written, not something silently resolved by
+(confirmed still true on 2026-12-15's re-check below, not just carried forward unread). This
+plan covers the two real frontends in full and notes, in §1, exactly how the third slots into
+the same topology once it exists. This is a documentation mismatch between the task brief and
+the repo's actual state at the time this plan was written, not something silently resolved by
 inventing a third site.
+
+**2026-12-15 re-verification note:** this plan and its supporting scripts
+(`scripts/build-release.mjs`, `scripts/midnight-stack-supervisor.sh`) were built and dry-run
+PASSED on 2026-12-10 (original content below, unchanged except this note and §6.4). Tonight's
+task re-assigned the identical "Deployment spike" brief; rather than redo the analysis from
+scratch, this session re-ran the dry run against tonight's code (two real commits landed in
+between: the agent identity adapter and the segment-ID autofill — see §6.4) to check for drift.
+**Nothing needed fixing.** `BACKLOG.md`'s own "Deployment spike" heading is still in the active
+task list, not "Done / retired" — this session left it there rather than moving it, since the
+heading's own text carries no explicit "no go-ahead needed" pre-authorization clause the way the
+segment-ID autofill task's did (this project's own BACKLOG/NOTES discipline: task headings only
+move to Done after an explicit human go-ahead, unless the task's own text pre-authorizes it). The
+same discipline evidently applied on 2026-12-10 too — not an oversight either night, on
+reflection, but consistent application of the same rule both times. See NOTES.md's 2026-12-15
+entry for the full re-verification trail.
 
 Everything in this plan was checked against the **actually running local stack** in this
 worktree (node :9944, indexer :8088, proof-server :6300 — confirmed healthy before writing
@@ -523,6 +537,51 @@ DEBUG_MODE unset," satisfied against the real stack, not mocked.
 
 **PASSED.** The two real frontends + api-server, as a pruned production bundle with debug
 routes locked down, boot and serve correctly on localhost.
+
+### 6.4 Re-verification — 2026-12-15, against current code (drift check)
+
+Re-ran the entire §6.3 dry run tonight, on scratch ports (3012/3212/3112 — ports 3000/3200/3100
+on this host belong to a **sibling worktree's** own running processes, confirmed via
+`readlink -f /proc/<pid>/cwd` before picking different ports rather than touching them, same
+precedent the 2026-12-15 segment-autofill session used) because two real commits had landed
+against `api-server`/`vendor-console` since the original run: the agent identity adapter
+(`identity-adapter/` — confirmed, via `grep -rn identity-adapter api-server/ vendor-console/
+auditor-gui/`, that none of the three deployed services import it yet, so it needs nothing in
+the bundle or this plan until something wires it in) and the segment-ID autofill (`GET
+/api/segments`, a new proxied route).
+
+- `node scripts/build-release.mjs` — same output as §6.2 describes, no new resolution bugs.
+- Bundled `api-server` booted with `env -u DEBUG_MODE`, deployed a fresh contract (real
+  on-chain tx), `GET /api/debug/circuit-calls` → `404`.
+- Both bundled GUIs served (200s); `GET /api/contract-status` and the **new** `GET
+  /api/segments` both proxied correctly through `vendor-console` to the bundled `api-server`
+  (`{"segmentIds":[]}` pre-seed, confirming the new route survives bundling exactly like the
+  routes that existed when this plan was first written — it needed no accommodation).
+- CORS (`Access-Control-Allow-Origin: *` on `agent-manifest.json`, absent on
+  `/api/contract-status`) and CSP (`runtime/sandbox-worker.js`'s policy string) re-confirmed
+  byte-for-byte identical to §1.3's claims, via fresh `curl -D -` against tonight's bundle, not
+  assumed to still hold from the old run.
+- `scripts/midnight-stack-supervisor.sh` (pointed at the scratch ports via its own
+  `API_PORT`/`VENDOR_PORT`/`AUDITOR_PORT` env overrides) — all 6 checks `OK`, `exit 0`.
+- Full `scripts/seed-demo.mjs` run against the bundle's running `api-server` over HTTP,
+  start to finish, no mocks: admin bootstrap, 2 auditors + 1 HR onboarded, 3 vendors approved
+  as contractors, **11/11 tasks newly inserted** (`VALLEYX-01/02/03`, `RIVERTI-01`,
+  `COMPSPUR-01/02/03`, `TANKFARM-01/02`, `RIDGETRV-01/02` — every `Status` the contract
+  supports represented), each a real Schnorr-signed payload + real PLONK proof + real on-chain
+  transaction, `DEBUG_MODE` unset throughout. `GET /api/segments` afterward returned exactly
+  the 5 distinct segments those 11 tasks use, proxied correctly through the bundle.
+- Teardown: killed the three scratch processes, removed the bundle (`dist/`), the scratch
+  leveldb private-state dir this run's `MIDNIGHT_DB_NAME=deploy-spike-dryrun` override created
+  at `pipeline-audit-contract/deploy-spike-dryrun/` (a new env var this session used that the
+  original run didn't need, since the original ran on the default ports/db name — worth noting
+  for the next person re-running this on scratch ports), and the scratch `seed-manifest.json`.
+  Confirmed via `git status --short` that this left the worktree exactly as clean as before
+  this session started, and confirmed node/indexer/proof-server were never touched (still
+  healthy, same containers, before and after).
+
+**Conclusion: the plan and both scripts are still accurate and still pass, unchanged, against
+tonight's code.** No edits were needed to `build-release.mjs` or
+`midnight-stack-supervisor.sh` themselves.
 
 ---
 
