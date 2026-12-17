@@ -65,21 +65,6 @@ Done condition: a single browser page, cold-started per NOTES.md, where a human 
 capability end-to-end through the real chain path, plus a scripted browser test (the suite already
 loads real WASM over HTTP — follow that pattern). Committed.
 
-## Task: Deployment spike — find every blocker between this repo and a public URL
-
-Do not attempt actual public deployment overnight (no push, no remote anything). Instead: produce
-`DEPLOYMENT-PLAN.md` covering — static hosting of the three frontends (they are static + thin
-proxy: identify what the proxies must point at); a hosted node/VPS topology for the Midnight stack
-(or a documented testnet path — NOTE: the fee-overhead constant in the client is a hardcoded guess
-never verified off local devnet; flag everything that assumption touches); the DEBUG_MODE=off
-deployed config; an automated health check + the known indexer-crash-loop restart procedure as a
-supervisor script; TLS and what the debug-endpoint lockdown means in the deployed posture. Do a dry
-run as far as localhost allows: build the production-mode artifact bundle and verify it serves and
-passes its smoke test with DEBUG_MODE unset.
-
-Done condition: DEPLOYMENT-PLAN.md with a concrete, command-level runbook the human can execute on a
-VPS in an evening, plus the local production-mode dry run passing. Committed.
-
 ## Task: Demo seed + storyboard — make the two-minute video trivial to shoot
 
 [BLOCKED until the runtime task is merged.]
@@ -97,20 +82,6 @@ waits on a spinner.
 Done condition: seed script reproduces the cast deterministically from a cold stack (verify with one
 full run), storyboard beats each ≤30s, committed.
 
-## Task: Community-shareable writeup — bank the Potential Impact bonus
-
-Distill the reusable artifacts into `community/` with a plain README that a stranger can follow:
-(1) the browser-signing recipe — import-map loading of a compiled Compact contract + runtime, keys
-never leaving the browser; (2) the fast-verify pattern WITH its honest caveat (two independent
-implementations of the same security-critical math, kept in sync only by shared test vectors — say
-this explicitly, it's a feature of honesty and a real known risk); (3) the
-signTransactionIntents/pre-proof workaround inherited from the POC if still relevant in this fork's
-deps. Each writeup: problem, exact versions (compactc pin!), minimal code, what bit us. Link targets
-for the Devpost "additional tools" field come out of this README.
-
-Done condition: three self-contained writeups a stranger could act on without asking us anything,
-committed.
-
 ---
 
 ## Parked ideas (do NOT build — hackathon scope control)
@@ -126,6 +97,16 @@ committed.
 
 ## Done / retired tasks
 
+- **Deployment spike** — done 2026-12-10, re-verified with zero drift 2026-12-15, retired by
+  explicit human go-ahead 2026-12-16. See `DEPLOYMENT-PLAN.md` (§6.3 original dry run, §6.4
+  2026-12-15 re-verification) and NOTES.md's two matching Agent Log entries for full detail. Done
+  condition (concrete VPS runbook + local production-mode dry run passing, DEBUG_MODE unset) met
+  and independently re-confirmed twice on the real stack, not just re-asserted.
+- **Community-shareable writeup** — done 2026-12-10, re-verified with zero drift 2026-12-15,
+  retired by explicit human go-ahead 2026-12-16. See `community/README.md` (re-verification note
+  + 2026-12-15 section) and NOTES.md's two matching Agent Log entries. Done condition (three
+  self-contained writeups a stranger could act on unassisted) met and independently re-confirmed
+  twice against the real stack.
 - **Segment ID autofill on vendor-console** — done 2026-12-15. New `GET /api/segments`
   (`api-server/server.js`) scans `content-store.js`'s `task:*` records for distinct
   `segmentId` values rather than adding a Redis set to `reverse-index.js` — deliberate,

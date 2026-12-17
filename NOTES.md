@@ -1222,3 +1222,25 @@ real, related, newer artifact but adding a writeup for it is a scope expansion t
 text doesn't ask for, so it was left for a future, explicitly-scoped task rather than folded in
 here). Did not chase the `docs/midnight-context/` gap noted above beyond flagging it. Tasks
 4/5/6/8 in BACKLOG.md (descriptor/runtime/demo chain) untouched, same as every prior session.
+
+### 2026-12-16 — Interactive session: retired Deployment spike and Community writeup
+
+Both headings had been flagged twice (2026-12-10 build, 2026-12-15 re-verification) as fully done
+and independently re-confirmed against the real stack, held in the active BACKLOG.md list only
+because this project's discipline requires an explicit human go-ahead, per-task, before moving a
+heading to "Done / retired." Human gave that go-ahead this session, specifically for these two
+tasks. Moved both headings to BACKLOG.md's "Done / retired" section with pointers back to
+`DEPLOYMENT-PLAN.md`/`community/README.md` and this file's existing 2026-12-15 entries — no new
+verification run, since nothing about their done-condition evidence changed; this was purely the
+administrative move that was already earned.
+
+Checked the rest of the active queue before touching anything else, since the human's phrasing
+("move things ready to be worked on into ready to run") could have been read as a blanket
+unblock request: re-read `loop-test-v4.sh`'s actual skip logic (anchored `^\[BLOCKED|
+^\[REQUIRES-GO-AHEAD` match on the task body, confirmed at its 2026-12-14 fix comment) against
+BACKLOG.md's current tags. The descriptor task already carries `[UNBLOCKED 2026-12-15 ...]` —
+not a blocking tag, already eligible to run, nothing to change. Browser runtime and the demo
+storyboard task's `[BLOCKED until X is merged]` tags are sequencing gates whose stated
+prerequisite (descriptor merged; runtime merged) is still genuinely false — untagging either now
+would hand the loop a task before its real dependency exists. Left both tagged. Nothing else in
+BACKLOG.md carries a blocking tag.
