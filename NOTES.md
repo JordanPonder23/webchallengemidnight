@@ -1452,3 +1452,100 @@ gap the 2026-12-15 community-writeup entry already flagged — CLAUDE.md rule 4'
 `docs/midnight-context/05-open-questions.md`" has nowhere to go until that directory exists;
 repeating the flag here rather than letting it quietly drop. Did not touch BACKLOG.md's
 now-unblocked "Browser runtime" task (one-task-per-night convention, same as every entry above).
+
+### 2026-12-16/17 — Overnight loop: Community-shareable writeup — re-verified a third time, fourth writeup added
+
+Handed BACKLOG.md's "Community-shareable writeup — bank the Potential Impact bonus" task a
+third time (original build 2026-12-10, `9721338`; first re-verification 2026-12-15, `c0a599b`).
+This run's own dispatch instructions carried explicit standing authorization to edit files and
+make judgment calls autonomously (no live human to ask tonight) — noted because that's what
+made the scope decision below mine to make rather than something to leave as a third identical
+proposal. Checked drift first, same discipline as both prior community-writeup sessions and
+tonight's earlier (separate-task) pattern: `git log --oneline c0a599b..HEAD` since the last
+re-verification touches exactly `agent-network-descriptor/` (new directory) and a
+`DEPLOYMENT-PLAN.md` note — `git diff --stat c0a599b..HEAD -- pipeline-audit-contract/api-server
+pipeline-audit-contract/vendor-console pipeline-audit-contract/auditor-gui
+pipeline-audit-contract/contract pipeline-audit-contract/identity-adapter
+pipeline-audit-contract/package.json pipeline-audit-contract/api-server/package.json` returns
+empty — none of the three existing writeups' cited files changed.
+
+**Verified the real stack first** (`podman ps`): node `:9944`/`health` → `200`, indexer
+`:8088`/`ready` → `200`, proof-server `:6300`/`health` → `200` (redis container present but
+`Exited` — unrelated, the content-store read path this product actually uses is SQLite, not
+Redis, per the 2026-12-15 segment-autofill entry's own finding).
+
+**Re-ran every check each of the three existing writeups' own "How to verify this yourself"
+section prescribes, against the real stack, same pass counts as both prior re-verifications:**
+`node tests/golden-vectors.mjs` → 69/0; `node tests/fast-verify.mjs` → 14/0; `node
+tests/task2-e2e.mjs` → 11/0 (deploy + bootstrap + onboard + addContractor + submitTask +
+browser-signed Task-29e comparator read, server stdout/stderr grepped for key material,
+none found); `grep -n "Intent.deserialize"
+api-server/node_modules/@midnight-ntwrk/wallet-sdk-facade/dist/index.js` → no matches, writeup
+3's "bug mechanism is gone from this resolved version" claim still holds. Every version pin
+in `community/README.md`'s table re-read directly from each package's own resolved
+`package.json` (root `package.json`'s dependencies block, `api-server/node_modules/`'s own
+overrides for `wallet-sdk-unshielded-wallet@3.1.0`/`wallet-sdk-facade@4.0.1`/
+`wallet-sdk-dust-wallet@4.1.0`/`wallet-sdk-shielded@3.0.1`, root-hoisted
+`compact-runtime@0.15.0`/`ledger-v8@8.1.3`/`onchain-runtime-v3@3.1.2`/`wallet-sdk@1.1.0`,
+`contract/node_modules`'s own `compact-runtime@0.16.0` override) — all byte-identical to what's
+documented. `compactc --version` → `0.31.0`; `compact --version` → `0.5.3` with managed compiler
+`0.36.1` active, `0.37.0` available — same two-install situation, still not acted on, same
+reasoning as every prior session (recompiling risks new `.zkir`/prover/verifier keys nothing in
+this task needs to touch). **Result: no drift, a third time, in the original three writeups.**
+
+**Scope decision, made deliberately rather than repeating a third identical "no drift" note:**
+the 2026-12-15 community-writeup entry above explicitly flagged `identity-adapter/` (built that
+same night) as "a real, related, newer artifact" but left writing it up "for a future,
+explicitly-scoped task rather than folded in here." Tonight's own `agent-network-descriptor/`
+build (2026-12-16/17 entry above) is a second such artifact. Judged that a third consecutive
+session confirming the exact same three files haven't changed was lower-value than this task's
+own stated purpose ("bank the Potential Impact bonus" — CHALLENGE-REQS.md item 10/11: more real
+shared tools score higher) than deferring the fourth writeup a second time. Added
+`community/04-agent-identity-adapter.md`, covering `identity-adapter/` — chosen over
+`agent-network-descriptor/` because it's the artifact that most directly embodies this fork's
+own strategic thesis (NOTES.md §4: "an agent's identity is a Jubjub keypair; its claims are
+signed commitments"), one writeup per session to keep each one actually reviewed rather than
+rushed (`agent-network-descriptor/` remains a flagged candidate for a future session, not
+silently dropped).
+
+**Every code excerpt in the new writeup copied verbatim, not paraphrased,** from
+`identity-adapter/lib/core.mjs` (the isomorphic signing core), `lib/nonce-tracker.mjs`,
+`node.mjs` (the Node entry point's exact resolution comment/code), and `test/live-submit.mjs`
+(the real onboarding-then-submit scenario). Both of the new writeup's own verification commands
+were re-run **fresh tonight**, not inherited from the 2026-12-15 identity-adapter entry's
+already-six-day-old log:
+- `node identity-adapter/test/parity.mjs` → **41 passed, 0 failed** (cross-environment signing
+  math parity, no chain needed).
+- `node identity-adapter/test/live-submit.mjs` → a real cold start against a disposable
+  `api-server` + fresh contract (`aeaca9b3eabf260bec4b0f654230a5ad92508daa2eda9b8d060541f883ae3dc7`),
+  ADMIN bootstrapped itself and onboarded HR (both via the existing `api-server/signing.js`), an
+  agent identity generated entirely by `identity-adapter/node.mjs` (`callerKey
+  b8eb14b0108169b27ebf761c38356cc896cee06d1ba2c36a085231ff2aa89488`) was proposed by HR for
+  `Role.CONTRACTOR` and approved by ADMIN, then signed and submitted a real `submitTask` call
+  with zero human identity involved in that step — settled, and independently confirmed via a
+  raw GraphQL query against the indexer (not a read-back through the spawned server): transaction
+  hash `d3bfe5fbe9233cf68cf864805c5cfdceac990f733127a95376c1148abee5f780`, block height `7850`.
+  Exact output quoted in the writeup's own verification section.
+
+**Updated `community/README.md`:** linked the new writeup (item 4 in the numbered list) and
+added a new "Re-verification — 2026-12-16/17, and a fourth writeup added" section at the bottom,
+same append-don't-silently-reconcile pattern as the 2026-12-15 section above it. The three
+original writeup files are untouched — every claim in them re-checked true tonight, nothing to
+correct.
+
+**BACKLOG.md left unchanged, deliberately, same reasoning as both prior community-writeup
+entries:** the heading carries no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag and no explicit
+pre-authorization for a scope expansion beyond "three writeups" either. Flagging for the human,
+same as before, with the added wrinkle this session introduces: **the original done condition
+(three self-contained writeups) has now been met and independently re-confirmed three times, and
+a fourth writeup beyond that literal scope now exists** — whether to update the task's own done
+condition text to "four," treat the fourth as a separate addendum, or something else, is a human
+call, not something this session resolved by editing BACKLOG.md's task text itself.
+
+**What's NOT done:** no writeup added for `agent-network-descriptor/` (flagged above, not
+silently dropped — a candidate for a future session). Did not re-run writeup 3's `signRecipe()`
+bypass experiment (same reasoning as 2026-12-15 — the file it touches hasn't changed since).
+`docs/midnight-context/` still missing from this worktree — flagged a third time now, since
+CLAUDE.md rule 4 still has nowhere to append to. Tasks 6 ("Browser runtime," now unblocked per
+tonight's earlier agent-network-descriptor entry) and 8 ("Demo seed + storyboard," still
+downstream of 6) untouched — one-task-per-night convention, same as every entry above.
