@@ -1577,3 +1577,130 @@ commit; BACKLOG.md's post-merge state reflects the branch's newer facts (descrip
 runtime unblocked), not this entry's now-stale "nothing to change" observation. Recording this
 mainly so a future reader of this entry doesn't trust its "still genuinely false" clause about the
 descriptor/runtime prerequisites past the point this merge note appears.
+
+### 2026-12-16/17 — Overnight loop: Browser runtime — built, 17/17 live, two fresh agent identities onboarded and driven end-to-end
+
+Handed BACKLOG.md's "Browser runtime — run the agent network in the page" task, carrying
+`[UNBLOCKED 2026-12-16/17 — the descriptor task (below, Done) is merged ...]`. Checked the
+prerequisite directly, same discipline as every entry above (including the three prior sessions
+that declined this exact task for an unmet precondition): `agent-network-descriptor/` exists, is
+real (46/46 live per the entry directly above), and carries no `[BLOCKED]` tag of its own -- a fair
+build. Read `PROJECTCONTEXT.md`/this file in full first, per the dispatch's own instruction.
+
+**Scope decision, per the dispatch's own note:** the descriptor's `capabilities.config.mjs` header
+comment (confirmed by reading it, not just trusting the dispatch's paraphrase) explicitly records
+that no `disclose_task` capability and no "Orchestrator" agent exist in either published network,
+both deliberate prior decisions. Built against the two REAL, single-front-man networks
+(`pipeline_vendor_assistant`, `pipeline_auditor_assistant`) that actually exist -- did not invent a
+third network or resurrect the disclose flow.
+
+**Key design finding before writing any code:** both `vendor-console` and `auditor-gui` already
+mount the vendored agentic-web runtime (`public/runtime/`, `site.js`) as a **human**-wallet-driven
+chat assistant -- CHALLENGE-REQS.md items 2-4 are arguably already satisfied per-site. What was
+genuinely missing, and what this task's own brief asks for beyond that: a page that instantiates
+either network's capabilities through a genuine **agent** identity (`identity-adapter/`, built
+2026-12-15, never previously wired into any UI -- only exercised from Node test scripts) instead of
+a human-picked wallet, with a structured, deterministic (non-chat) panel. Built
+`pipeline-audit-contract/agent-playground/` (full design rationale, "what this is NOT," and the exact
+onboarding flow in its own README.md):
+
+- `server.js` -- same static-file + proxy shape as vendor-console/server.js, auditor-gui/server.js,
+  but ONE generic `/api/*` proxy instead of one hand-written passthrough per route (this page needs
+  a strict superset of both sites' routes: onboarding propose/approve, tasks, audit/*, segments,
+  contract-status). Real bug caught by the test (see below) and fixed before the final run:
+  `/api/contract-status` is NOT an api-server route (it's a per-GUI reshape of `GET /health`) -- the
+  first draft's generic proxy 404'd on it; fixed by special-casing it exactly like the other two
+  GUIs' own `handleContractStatus`.
+- `public/playground.js` -- the runtime file itself. Deliberately imports `identity-adapter/
+  browser.mjs` (relative-imports-only, droppable with zero import map -- see that file's own header)
+  rather than `signing-browser.js` (bare-specifier, import-map-dependent) for every signed call,
+  including ones `identity-adapter` doesn't ship a named convenience for (`proposeOnboard`/
+  `approvePendingOnboard`/`discloseTaskDetails`) -- via `AgentIdentity.signDigest()`, the generic
+  low-level signer `identity-adapter/lib/agent-identity.mjs`'s own header already flagged as "exposed
+  for completeness... not a convenience wrapper per circuit." Exposes typed functions per capability
+  (`vendorSubmitTask`, `auditorCompareRecord`, etc.), a closed-set `invoke(network, capability, args,
+  agent)` dispatcher (NOT a `call_any_circuit` tool -- same guardrail posture site-actions-generator/
+  and agent-network-descriptor/generate.mjs already enforce), `onboardAgent(agent, roleName)` (HR
+  proposes + ADMIN approves, generalized from identity-adapter/test/live-submit.mjs's CONTRACTOR-only
+  scenario to also cover AUDITOR), and `watchTaskSettlement()` (reuses vendor-console/public/app.js's
+  exact tri-state-pending polling pattern via polling, not re-derived).
+- `public/index.html` + `app.js` -- the human-usable panel (4 sections: generate/derive agent
+  identity, onboard it on-chain, invoke a capability picked from the REAL `agent-capabilities.json`
+  live fetch, optional BYOK key panel reusing `runtime/byok.js` unchanged). `app.js` also sets
+  `window.AgentPlayground` to the same `playground.js` module namespace -- the machine-usable half:
+  another agent/site (or a real browser-automation tool) can call
+  `window.AgentPlayground.invoke(...)` with no DOM interaction, and the Node test below calls the
+  exact same exports, proving the human and machine paths are genuinely one implementation.
+- Symlinks (not copies, same convention as `identity-adapter/vendor`): `public/vendor` ->
+  vendor-console's WASM bundle, `public/identity-adapter` -> `../../identity-adapter`, `public/
+  runtime` -> vendor-console's vendored runtime (only `byok.js` actually used), `public/style.css` ->
+  vendor-console's stylesheet, `public/agent-capabilities.json` -> agent-network-descriptor's own
+  generated output (never hand-duplicated).
+
+**Cold-started the stack for real, per NOTES.md's own rule (did not trust any inherited process):**
+this worktree had NO wallets/*.env, no deployed-address.json, nothing running. Started a fresh
+`api-server` (`DEBUG_MODE=1`), `POST /api/deploy`'d a brand-new contract
+(`8ee0de53ecceafbbd5317663f982641b0bdd0dfbce93a7de228e4b2ccc63dfda`), ran `scripts/seed-demo.mjs` to
+completion (11/11 tasks, admin/hr/3 vendors/2 auditors onboarded -- this is what populated
+`wallets/admin.env`/`wallets/hr.env` the playground's onboarding flow needs), then started
+vendor-console/auditor-gui/agent-playground as three real sibling processes on :3200/:3100/:3300.
+
+**`tests/agent-playground-e2e.mjs` (new, follows `tests/agentic-web-{vendor,auditor}-e2e.mjs`'s own
+established pattern -- loads the real browser-targeted `playground.js` over real HTTP via the
+project's existing `task2-import-map-loader.mjs` Node module-hook technique, per this task's own
+instruction to "follow that pattern") -- 17/17 passed, against the real stack, not mocked:**
+- Both published networks' capability lists load from the real `agent-capabilities.json`; both
+  `get_*_console_state` reads report a real connected chain (this is what caught the `/api/
+  contract-status` proxy bug above -- first run: 2 failures, both this bug, fixed, reran clean).
+- A **freshly CSPRNG-generated** agent identity (zero human involvement, zero pre-existing wallet
+  file) is proposed by HR and approved by ADMIN for Role.CONTRACTOR via two real on-chain writes
+  (`proposeOnboard`/`approvePendingOnboard`), then signs and submits a real `submitTask` -- settled,
+  independently re-read back via `GET /api/tasks/:taskId`, signature confirmed to carry that agent's
+  own `callerKey`.
+- `watchTaskSettlement()` correctly observes the real PENDING -> SETTLED transition.
+- A **second** freshly-generated agent identity onboarded as AUDITOR the same way, then signs and
+  submits a real `compare_record` (kind `task`) against the task the first agent just submitted, and
+  a real `list_records` that correctly includes it (`task:<id>` present in the real response).
+- A **third**, never-onboarded agent identity gets a clean `ok:false` (not a crash/500) when it tries
+  `submit_task` -- the same 403-not-crash guarantee every other signed-call path in this repo already
+  has, now proven for a brand-new agent identity specifically.
+- The generic `invoke()` dispatcher produces the identical result to calling the typed function
+  directly.
+
+**Verified no regression to existing, unrelated work:** `agent-network-descriptor/generate.mjs
+--check` (drift check) and `tests/agent-network-descriptor-spec.mjs` (46/46) both still pass clean
+after this session's changes -- this task touched zero existing files, purely additive
+(`agent-playground/` + one new test file).
+
+**What's NOT done, per this task's own README.md "What's NOT done" section (not silently dropped):**
+- No cross-origin chat-assistant mounting (pointing this page's own vendored `runtime/index.js
+  boot()` at vendor-console's/auditor-gui's live origin to demonstrate AGENTIC-WEB-SPEC.md §4 peer-
+  site composition) -- each network already mounts its own chat assistant on its own site, and
+  validating a genuinely cross-origin `boot()` call safely felt like its own explicitly-scoped
+  follow-up rather than something to rush inside an already-large task. A real, concrete candidate
+  for a future session, not a gap discovered-and-ignored.
+- No real-browser (Playwright/Puppeteer) screenshot/click test -- neither tool is installed in this
+  worktree; the Node-module-loader-over-real-HTTP pattern is this repo's own established "scripted
+  browser test" convention (the task brief's own words: "the suite already loads real WASM over
+  HTTP — follow that pattern"), which is what was built.
+- `scripts/build-release.mjs` (Deployment spike's bundle) was not updated to package this new site --
+  out of scope for this task, flagged in `agent-playground/README.md` for whoever next revisits that
+  script.
+- Did not touch BACKLOG.md's tag/heading placement for this task (one-task-per-night, "human moves
+  headings to Done" convention, same as every entry above) -- flagging for the human, same pattern as
+  the Deployment-spike/Community-writeup entries: **this task's own done condition (a human drives an
+  agent capability end-to-end through the real chain path, plus a scripted browser test, committed)
+  is met and directly demonstrated above**, against a cold-started stack, not a warm/inherited one.
+- Did not start on BACKLOG.md's next task in the chain ("Demo seed + storyboard," which was `[BLOCKED
+  until the runtime task is merged]`) -- one-task-per-night convention; its precondition is now true
+  for whoever picks it up next, same "I did not touch the next task's tag" discipline every entry
+  above follows.
+
+**Processes left running for the human to inspect interactively** (not torn down, since the done
+condition is "a human drives this end-to-end," which benefits from the stack staying up): api-server
+`:3000`, vendor-console `:3200`, auditor-gui `:3100`, agent-playground `:3300`, logs at
+`/tmp/api-server.log`, `/tmp/vendor-console.log`, `/tmp/auditor-gui.log`, `/tmp/agent-playground.log`.
+A human opening `http://localhost:3300/` cold will need to click "Generate / derive agent identity"
+then "Onboard this agent on-chain" before any write capability succeeds -- the two already-onboarded
+agent identities from the test run above are not persisted (Node test state does not survive the
+test process, and they were never serialized to disk).
