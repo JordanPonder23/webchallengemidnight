@@ -15,6 +15,18 @@
         "mcp-server-fetch"
       ],
       "env": {}
+    },
+    "octocode-mcp": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "octocode-mcp"
+      ],
+      "env": {}
+    },
+    "midnight": {
+      "type": "http",
+      "url": "https://midnight.mcp.kapa.ai"
     }
   }
 }

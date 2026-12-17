@@ -85,16 +85,31 @@ for port in 9944 8088 6300; do
     || log "WARN port $port not answering yet - wallet errors may cascade if stack is half-up"
 done
 
-# MCP servers (playwright, fetch, octocode-mcp) are left ENABLED for the
-# agent -- not on DENY_RULES, deliberately (2026-12-15 decision). They are
-# npx/uvx-launched stdio servers, which means their FIRST invocation ever
-# has to download the package before it can speak the MCP handshake --
-# exactly what caused octocode-mcp to report a 30s CONNECT_TIMEOUT earlier
-# today, resolved only by a manual /mcp retry once the package was cached.
-# An unattended run has no one to retry for it, so pre-warm each package
-# here (best-effort -- a warmup failure is logged, never fails preflight;
-# the real session may still connect fine, or may not, but at least the
-# attempt is made and visible in the log instead of silently skipped).
+# MCP servers (playwright, fetch, octocode-mcp, midnight) are left ENABLED
+# for the agent -- not on DENY_RULES, deliberately (2026-12-15 decision,
+# extended 2026-12-17 to add octocode-mcp + midnight to THIS repo's own
+# .mcp.json -- they previously only lived in a .mcp.json two directories up
+# at ~/projects/, which the agent's cwd inside a worktree never sees: Claude
+# Code resolves .mcp.json from the exact launch cwd only, it does not walk
+# up parent directories the way CLAUDE.md does. .claude/settings.json here
+# is tracked (unlike settings.local.json, which is gitignored and so never
+# reaches a fresh `git worktree add` checkout) and sets
+# enableAllProjectMcpServers so approval isn't a gate either; the agent is
+# invoked via `claude -p` here which per Claude Code's docs connects
+# .mcp.json servers unconditionally regardless of folder trust/approval
+# anyway, but the tracked settings.json is kept as defense-in-depth.
+#
+# playwright/fetch/octocode-mcp are npx/uvx-launched stdio servers, which
+# means their FIRST invocation ever has to download the package before it
+# can speak the MCP handshake -- exactly what caused octocode-mcp to report
+# a 30s CONNECT_TIMEOUT earlier today, resolved only by a manual /mcp retry
+# once the package was cached. An unattended run has no one to retry for
+# it, so pre-warm each such package here (best-effort -- a warmup failure
+# is logged, never fails preflight; the real session may still connect
+# fine, or may not, but at least the attempt is made and visible in the log
+# instead of silently skipped). midnight is an HTTP server with its own
+# OAuth session (no npx/uvx cold-start), so it gets a plain reachability
+# probe instead of a package warmup.
 MCP_WARM_LOG="$RUN_DIR/logs/mcp-warmup.log"
 : > "$MCP_WARM_LOG"
 log "preflight: pre-warming MCP server packages (cold npx/uvx install is a known connect-timeout cause)"
@@ -110,6 +125,13 @@ npx -y @playwright/mcp@latest --version
 uvx mcp-server-fetch --help
 npx -y octocode-mcp --version
 MCP_WARMUP_CMDS
+
+log "preflight: probing midnight MCP server reachability (HTTP, OAuth session already established)"
+if curl -sf -m 10 -o /dev/null -w '%{http_code}' "https://midnight.mcp.kapa.ai" >>"$MCP_WARM_LOG" 2>&1; then
+  log "preflight: midnight MCP endpoint reachable"
+else
+  log "WARN: midnight MCP endpoint not reachable from this host (agent may still connect once session resumes, or OAuth may need re-auth -- see $MCP_WARM_LOG)"
+fi
 
 [[ -f "$BACKLOG_SOURCE" ]] || fail "no BACKLOG.md at $BACKLOG_SOURCE - write tasks before bed"
 grep -q '^## Task' "$BACKLOG_SOURCE" || fail "BACKLOG.md has no '## Task' headings - nothing to do"
