@@ -1704,3 +1704,125 @@ A human opening `http://localhost:3300/` cold will need to click "Generate / der
 then "Onboard this agent on-chain" before any write capability succeeds -- the two already-onboarded
 agent identities from the test run above are not persisted (Node test state does not survive the
 test process, and they were never serialized to disk).
+
+### 2026-12-16/17 — Overnight loop: Demo seed + storyboard — built and verified twice against the real chain
+
+Handed BACKLOG.md's "Demo seed + storyboard — make the two-minute video trivial to shoot" (task
+8), whose own heading still reads `[BLOCKED until the runtime task is merged]` — the same tag
+text the 2026-12-10 decline entry above quoted when it refused this exact task. Did not take the
+tag's word for it (same discipline every decline/build entry above applies): read the Browser
+runtime task's own entry directly above this one, confirmed `agent-playground/` exists on disk,
+confirmed its own README.md/NOTES.md entry claim 17/17 real passes, and confirmed via
+`git log --oneline` that `92eb200` ("Browser runtime: agent playground wraps identity-adapter
+into an in-page runtime") is this branch's current HEAD. The precondition this task's stale tag
+names is therefore genuinely true now — the one thing every prior decline of this exact task
+(2026-12-10, and the chained declines of tasks 4/5/6 before it) was waiting on. Did not edit
+BACKLOG.md's tag/heading text myself (one-task-per-night, "human moves headings" convention, same
+as every entry above) — flagging this reasoning here instead, same as the Browser-runtime entry's
+own README did for ITS precondition.
+
+**Confirmed the stack was already up before building anything** (NOTES.md's own "verify, don't
+blame code" rule): `midnight-node`/`midnight-indexer`/`midnight-proof-server` containers healthy,
+`api-server`/`vendor-console`/`auditor-gui`/`agent-playground` all still running on
+`:3000`/`:3200`/`:3100`/`:3300` from the Browser-runtime session directly above — the exact same
+contract (`8ee0de53ecceafbbd5317663f982641b0bdd0dfbce93a7de228e4b2ccc63dfda`) still deployed, with
+`DEBUG_MODE=1` confirmed live (`GET /api/debug/circuit-calls` returned real counts, not a 404).
+Did not restart or redeploy anything — this task's own done condition only requires reproducing
+the cast deterministically, which does not require a fresh contract each time (see `demo/README.md`'s
+"What's proven" section for the one gap this leaves, flagged not silently dropped).
+
+**Built, all in a new `demo/` directory:**
+- `seed-demo-cast.mjs` — deterministic seed script, same shape/idempotency discipline as
+  `scripts/seed-demo.mjs`'s own header (bootstrap 409 handling, Map-insert-overwrite reasoning for
+  onboarding, fixed non-timestamp-suffixed taskIds). Creates: ADMIN/HR reused from `wallets/`
+  (never regenerated); a Vendor Agent persona and an Auditor Agent persona, both generated
+  entirely by `identity-adapter/node.mjs` (this fork's own agent identity adapter, not
+  `api-server/signing.js`) from **fixed, hardcoded seed strings**
+  (`owac-demo-vendor-agent-v1`/`owac-demo-auditor-agent-v1`) rather than CSPRNG — the one
+  departure from `identity-adapter/test/live-submit.mjs`'s own `Date.now()`-suffixed seeds,
+  deliberate: this task's own done condition requires the cast to reproduce deterministically,
+  which a timestamp-suffixed seed cannot do. Both personas are onboarded via the real
+  HR-proposes/ADMIN-approves two-step (`proposeOnboard`/`approvePendingOnboard`), the same
+  "exactly like a vendor employee" scenario `identity-adapter/test/live-submit.mjs` and
+  `agent-playground/public/playground.js`'s `onboardAgent()` already proved accepts an
+  agent-minted key — not a parallel agent-auth mechanism. One real, settled `submitTask` call
+  signed entirely by the Vendor Agent persona (`owac-demo-clean-01`) for the "attested claim
+  verifies" beat; a second, identically real `submitTask` (`owac-demo-tampered-01`) that is then
+  corrupted out-of-band via the existing, never-removed debug tamper primitive
+  (`POST /api/debug/content-store/:recordId/tamper`, DEBUG_MODE-gated per NOTES.md §6 rule 3) —
+  reads the record's real current value first and mutates only `measurements` before re-sending
+  the whole object, since the tamper endpoint replaces the entire value column, not a per-field
+  patch. On-chain commitment for that record is never touched, only the stored value — the exact
+  failure mode Section 7/8's reconciliation design exists to catch. Immediately forces a
+  reconciliation pass (`POST /api/debug/reconciliation/run-now`) rather than waiting on the
+  scheduler's own interval, so the mismatch is already on record before anyone goes looking for
+  it, and asserts the forced pass actually reported it (throws otherwise, rather than silently
+  seeding a demo that wouldn't catch its own tamper).
+- `verify-demo-seed.mjs` — a genuinely independent check, not a re-assertion of the seed script's
+  own success: drives the Auditor Agent persona's own `discloseTaskDetails`-signed call (the same
+  circuit `agent-playground`'s `auditorCompareRecord` wraps) against the real chain and asserts
+  `verified: true` for the clean task, `verified: false` plus a non-empty
+  `reconciliation.mismatchesForThisRecord` for the tampered one, and that the disclosed content is
+  served as the corrupted value as-is (this surface never hides/repairs content, same property
+  `tests/regression.mjs` section 47 already proves elsewhere in this codebase).
+- `DEMO-STORYBOARD.md` — four beats (agent submits via the real browser runtime; a different
+  agent independently re-verifies with no content exposed before a valid disclosure proof;
+  the tamper caught by reconciliation; the thesis, verbatim from this file's §4) against
+  `agent-playground`'s real element ids (read from the committed `index.html`, not guessed), each
+  ≤30s, totaling ~95s of a 120s budget. Explicitly designed around the ~20-30s real settlement
+  latency every circuit call here has (NOTES.md §5): an **operator pre-run checklist** (run the
+  seed script, then click through each heavy action once in the browser before recording starts)
+  rather than pretending zero wait is possible live on camera — flagged as a deliberate production
+  technique, not a shortcut past the "pre-settle so the camera never waits on a spinner" brief
+  (re-read closely: that line is about the EDITED video, not about banning all real-time waiting
+  during the unedited recording session, which this agent cannot control anyway since it cannot
+  hold a camera).
+- `README.md` — index for the above, plus an explicit "What's NOT done" section (no Playwright/
+  Puppeteer capture of the exact clicks — neither tool is installed, same gap
+  `agent-playground/README.md` already flagged for its own test; and no true from-genesis cold-stack
+  run — this session reused the already-live stack/contract from the Browser-runtime session
+  directly above, which is also the exact stack the storyboard assumes filming happens against).
+- `.gitignore`: added `demo/demo-manifest.json`, same reasoning/pattern as the existing
+  `scripts/seed-manifest.json` entry three lines above it (per-deployment generated artifact, not
+  committed).
+
+**Verified against the real running stack, twice, not mocked:**
+- `node demo/seed-demo-cast.mjs` run 1: fresh — admin/HR already bootstrapped (idempotent no-op,
+  inherited from the Browser-runtime session), both agent personas newly onboarded, both tasks
+  newly settled, tamper applied, forced reconciliation pass reported exactly 1 mismatch for
+  `task:owac-demo-tampered-01`.
+- `node demo/verify-demo-seed.mjs` after run 1: `verified: true` for the clean task
+  (`onChainCommitment == recomputedCommitment`, both
+  `8ba54cd40c17d502b1142fe40f7fb36441f823cb76746d846818d4f45f52b4c2`); `verified: false` for the
+  tampered task (`onChainCommitment e67e63a6...`, `recomputedCommitment f7bb63a3...` — genuinely
+  different hex, not a stale copy) plus the matching reconciliation mismatch entry; disclosed
+  content confirmed served as the corrupted ("no anomalies detected") value, not the original
+  ("moderate wall-loss... flagged for follow-up repair") one.
+- `node demo/seed-demo-cast.mjs` run 2 (same stack, same contract, no restart): both agent
+  personas' `callerKey` byte-identical to run 1
+  (`2c28bc5f...` vendor / `475301ae...` auditor), both tasks reported "already existed -- skipped"
+  (not re-inserted, not an error), tamper re-applied with the identical corrupted value (a
+  no-op in effect), forced reconciliation pass again reported exactly 1 mismatch.
+- `node demo/verify-demo-seed.mjs` after run 2: identical result to after run 1, byte-for-byte on
+  every commitment hash shown above — proves this isn't "verified once by luck," the same
+  deterministic state holds after a second independent seed run.
+- `node agent-network-descriptor/generate.mjs --check`: drift check still passes — this task
+  touched zero existing files besides `.gitignore`, purely additive (`demo/` + one ignore line).
+
+**What's NOT done,** per `demo/README.md`'s own section (not silently dropped): no real-browser
+automation capture of the storyboard's exact clicks (tooling gap, same as `agent-playground/`'s
+own test); no true from-genesis cold-stack run (this session's two runs both reused the
+already-live stack/contract, which is also what the storyboard assumes filming happens against —
+a from-genesis run would need `scripts/seed-demo.mjs` or an equivalent ADMIN/HR bootstrap first,
+since `seed-demo-cast.mjs` deliberately does not attempt `bootstrapAdmin` itself, same posture
+`agent-playground/README.md` already documents and for the same reason: a one-time lock that would
+collide with a stack another session already seeded); the actual video recording (needs a human
+on camera/mic per CHALLENGE-REQS.md item 7 — out of scope for an agent by construction, not an
+oversight). Did not touch BACKLOG.md's tag/heading placement for this task — same "human moves to
+Done" convention and reasoning every entry above states explicitly.
+
+**Processes left running, same as the Browser-runtime entry above, for the human to film against
+directly:** `api-server :3000`, `vendor-console :3200`, `auditor-gui :3100`, `agent-playground
+:3300`. `demo/demo-manifest.json` (gitignored, present on disk in this worktree) has the exact
+callerKeys this session's runs produced, for cross-checking against `DEMO-STORYBOARD.md`'s
+pre-run checklist before filming.

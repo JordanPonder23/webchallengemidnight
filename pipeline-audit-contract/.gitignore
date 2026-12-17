@@ -70,6 +70,11 @@ run-logs/
 # like deployed-address.json, each environment regenerates its own).
 scripts/seed-manifest.json
 
+# Demo seed + storyboard task: same reasoning as scripts/seed-manifest.json
+# directly above -- demo/seed-demo-cast.mjs regenerates this every run,
+# tied to whichever contract address is currently deployed.
+demo/demo-manifest.json
+
 # Referenced above as "like deployed-address.json" twice but never actually
 # listed -- the local devnet contract address this environment deployed,
 # never something to share across environments/worktrees.
