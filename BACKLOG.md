@@ -28,28 +28,29 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ---
 
-## Task: Conforming agent-network descriptor — emit the .json capabilities file
-
-[UNBLOCKED 2026-12-15 — the identity adapter (below, Done) is merged; this was purely a sequencing
-gate. Human go-ahead for the full chain (this task included) already given 2026-12-14; do not re-ask.]
-
-Build a small generator (script or build step) that emits the publicly accessible `.json` file the
-spec requires, describing the agent network and its capabilities, from a declarative source-of-truth
-config in the repo (list of agents — minimum viable set: Vendor Agent, Auditor Agent, optional
-Orchestrator — their capabilities mapped to the real API surface: submitTask via signed circuit
-call, /api/audit/* independent on-chain re-verification, /api/tasks/:taskId/disclose). The generator
-exists so the descriptor can't silently drift from the code. Validate the emitted file against every
-structural requirement you can extract from AGENTIC-WEB-SPEC.md, mechanically, in a test.
-
-Done condition: generated .json validates, served at the public-path location the spec dictates,
-generator + validator committed, NOTES.md records the exact conformance claims.
-
 ## Task: Browser runtime — run the agent network in the page
 
-[BLOCKED until the descriptor task is merged — purely a sequencing gate now. Human go-ahead for the
-full chain (this task included) already given 2026-12-14; do not re-ask, just wait for the merge.
-This is the hardest task — if you hit the 90-minute timeout mid-flight, commit working intermediate
-state with a clear NOTES.md continuation plan; the next night's run should be able to resume.]
+[UNBLOCKED 2026-12-16/17 — the descriptor task (below, Done) is merged; this was purely a
+sequencing gate. Human go-ahead for the full chain (this task included) already given 2026-12-14;
+do not re-ask. This is the hardest task — if you hit the 90-minute timeout mid-flight, commit
+working intermediate state with a clear NOTES.md continuation plan; the next night's run should be
+able to resume. Note for whoever picks this up: the descriptor's own README/NOTES.md entry flags
+two real gaps relative to this task's own text — no `disclose_task` capability and no
+"Orchestrator" agent exist in the published networks (both are deliberate prior decisions, not
+oversights; see `agent-network-descriptor/capabilities.config.mjs`'s header comment before assuming
+either should exist) — so "instantiates the agents from the descriptor" means the two real,
+single-front-man networks that actually exist today, not a three-agent network this task should
+invent.]
+
+Wrap the existing browser-side signing machinery (import map, compiled contract WASM, compact
+runtime — already proven in vendor-console and auditor-gui) into the runtime file the spec requires:
+an entry point that loads in a plain browser page, instantiates the agents from the descriptor
+through the identity adapter, and exposes the interaction interface — human-usable (a minimal agent
+playground panel: pick agent, invoke capability, show digest/signature/settlement outcome) and
+machine-usable (the same operations callable by another agent/site). Reuse the optimistic
+pending→settled reconciliation pattern so the UI never dead-ends during ~20-30s settlement. Add the
+optional LLM-provider/key configuration panel (keys stay in the browser, never server-side —
+consistent with the existing no-server-keys rule).
 
 Wrap the existing browser-side signing machinery (import map, compiled contract WASM, compact
 runtime — already proven in vendor-console and auditor-gui) into the runtime file the spec requires:
@@ -184,6 +185,25 @@ committed.
   process**; `test/static-server.mjs` was fixed to do the same (`static-server-entry.mjs`) once this
   was isolated empirically (ruled out IPv4/IPv6 binding, headers, chunked-vs-fixed-length responses,
   and MIME types first — none of those were it).
+- **Conforming agent-network descriptor** — done 2026-12-16/17, see
+  `pipeline-audit-contract/agent-network-descriptor/` (`README.md` for design/scope) and NOTES.md's
+  same-dated Agent Log entry for the full writeup and exact conformance claims. The two
+  spec-required public artifacts (each site's `agent-manifest.json` + `*.network.json`) already
+  existed (built 2026-12-07, `fbed435` — a real gap in two 2026-12-10 decline entries' own "nothing
+  exists" claim, flagged not corrected) and needed no edits. What this task actually added: a
+  declarative source-of-truth (`capabilities.config.mjs`) mapping every real agent capability to the
+  exact HTTP route it hits; a generator (`generate.mjs`) that fails the build if that mapping ever
+  drifts from `api-server/server.js`'s/each site's own `server.js`'s real routes, each site's
+  `site-actions.js`, or each site's shipped manifest (proved live by deliberately breaking one route
+  string and watching it fail, then reverting); and a test (`tests/agent-network-descriptor-spec.mjs`)
+  mechanically checking both manifests against AGENTIC-WEB-SPEC.md §2/§2.1/§3.1/§3.3/§3.4, each
+  check labeled with its spec citation — **46 passed, 0 failed, 0 skipped**, including live
+  public-GET + CORS checks against both sites actually running (`vendor-console`/`auditor-gui`
+  started directly, no Midnight stack needed since these files are served straight off disk).
+  Deliberately does NOT add a `disclose_task` capability or an "Orchestrator" agent/network, despite
+  BACKLOG's own task text naming both — see `capabilities.config.mjs`'s header comment for the full
+  citation trail (Task 29e's explicit human scope cut; the 2026-12-07 two-single-agent-networks
+  addendum) before reopening either.
 - **Fork baseline** — done 2026-12-07, see `FORK-BASELINE.md`. Stack cold-started, `npm install`
   clean, both new agent networks (below) build and validate clean. One real gap carried forward,
   not silently dropped: the live on-chain proof (deploy → addContractor → submitTask → disclose, or

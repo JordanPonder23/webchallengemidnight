@@ -1222,3 +1222,120 @@ real, related, newer artifact but adding a writeup for it is a scope expansion t
 text doesn't ask for, so it was left for a future, explicitly-scoped task rather than folded in
 here). Did not chase the `docs/midnight-context/` gap noted above beyond flagging it. Tasks
 4/5/6/8 in BACKLOG.md (descriptor/runtime/demo chain) untouched, same as every prior session.
+
+### 2026-12-16/17 — Overnight loop: Conforming agent-network descriptor — built, 46/46 live, drift check wired in
+
+Handed BACKLOG.md's "Conforming agent-network descriptor — emit the .json capabilities file"
+task, carrying `[UNBLOCKED 2026-12-15 — the identity adapter ... is merged ... Human go-ahead
+... already given 2026-12-14; do not re-ask.]`. Checked the prerequisite directly rather than
+trusting the tag (same discipline as every entry above): `identity-adapter/` exists, is real
+(41/41 parity + a live on-chain `signSubmitTask` settlement, per the 2026-12-15 entry above),
+and carries no `[BLOCKED]` tag of its own — a fair build, not another decline.
+
+**First finding: the two spec-required public artifacts already exist and were already real.**
+`git log --all` for `vendor-console/public/agent-manifest.json`/`auditor-gui/public/
+agent-manifest.json` showed commit `fbed435` (2026-12-07, "agentic-web: wire vendor-console and
+auditor-gui as conforming agent networks") is an ancestor of this branch's HEAD — both
+`agent-manifest.json`s, both `*.network.json`s, and both `.hocon` sources were already built via
+the vendored `agentify-website-skill/scripts/build_network.mjs`, already served with CORS by
+each site's own hand-rolled `server.js` (confirmed live below), and already statically validated
+clean by that tool. The 2026-12-10 decline entries above (for this same task) said no such
+artifact existed "in this worktree in any form" — re-checked that claim against `git log --all`
+and it does not hold up for this specific point: `fbed435` predates those sessions. Not correcting
+those entries' text (append-only), just flagging the discrepancy here per this file's own
+discipline, since a future session trusting "nothing existed" at face value would be wrong.
+
+**So what was actually missing, concretely:** (1) no declarative, machine-checked mapping from
+"agent capability" to "the real HTTP route it hits" — the `.hocon`/`site-actions.js` pair is the
+de facto source of truth but nothing cross-checked it against `api-server/server.js`'s actual
+routes; (2) no test mechanically validating either `agent-manifest.json`/`*.network.json` against
+AGENTIC-WEB-SPEC.md's own structural requirements (the existing `tests/agentic-web-{vendor,
+auditor}-e2e.mjs` prove *behavior* against a live chain, not *manifest structure* against the
+spec text); (3) BACKLOG's own task text names three capabilities ("submitTask via signed circuit
+call, /api/audit/* independent on-chain re-verification, /api/tasks/:taskId/disclose") and an
+agent roster ("Vendor Agent, Auditor Agent, optional Orchestrator") that do not fully match what
+was actually built in the 2026-12-07 session.
+
+**Flagging rather than silently resolving (per PROJECTCONTEXT.md's own rule for a BACKLOG/
+established-decision disagreement):** `/api/tasks/:taskId/disclose` is real and live
+(`api-server/server.js`, AUDITOR-role-gated `discloseTaskDetails`), but is deliberately NOT
+exposed as an agent/site-action capability on auditor-gui today — Task 29e (2026-12-01, explicit
+human direction, see `auditor-gui/server.js`'s own header comment) cut that site's scope down to
+"basically just a gui for auditor to compare data," and `auditor-gui/public/page.js`'s header
+comment says explicitly it does not resurrect the older disclose flow. Similarly, "optional
+Orchestrator" / a single multi-agent network was explicitly superseded by the 2026-12-07 addendum
+to `SPEC-GAP-ANALYSIS.md` §3 (two single-front-man networks, matching the vendored skill's own
+default). Built against what's REAL today, not against BACKLOG's stale text — reopening either
+decision is a human design conversation, not this task's call.
+
+**Built, all under `pipeline-audit-contract/agent-network-descriptor/`** (full rationale in its
+own `README.md`): `capabilities.config.mjs` (the declarative source-of-truth — Vendor Agent:
+`get_vendor_console_state`/`check_task_eligibility`/`submit_task`/`check_task_status`; Auditor
+Agent: `get_auditor_console_state`/`compare_record`/`list_records`; each capability carries its
+real `{method, path}` HTTP route, plus a `KNOWN_GAPS` entry recording the disclose omission with
+its citation trail) and `generate.mjs` (the generator — cross-checks every capability against (1)
+the real routes registered in `api-server/server.js` AND each site's own `server.js`, extracted by
+regex from the live source, not hand-copied; (2) each site's `site-actions.js` tool registrations;
+(3) each site's shipped `agent-manifest.json actions.agentTools`, both directions — then emits
+`agent-capabilities.json`, explicitly documented in its own `note` field as NOT one of the two
+spec-required public files, just a committed cross-cutting index).
+
+**Proved the drift check actually catches drift, not just that it passes today:** temporarily
+renamed `submit_task`'s configured route to `/api/tasks-renamed` — `generate.mjs` failed loudly
+(`declared route "POST /api/tasks-renamed" is not registered in api-server/server.js`), reverted,
+reran clean. Not a hypothetical claim — directly exercised.
+
+**Validator, `tests/agent-network-descriptor-spec.mjs`** — every check labeled with its exact
+AGENTIC-WEB-SPEC.md citation (§2/§2.1/§3.1/§3.3/§3.4) vs. `[convention]` for this repo's own
+non-spec-mandated choices, so the "validated against every structural requirement you can extract
+from AGENTIC-WEB-SPEC.md" claim stays precise rather than conflated with house style. Covers both
+published networks: manifest/network-definition JSON parses; `networks[0].{name,front_man,hocon}`
+present (§2 table); `llm_router`/`peer_policy` metadata present (§2); network definition has a
+non-empty `metadata.description` and non-empty `tools[]` (§2.1); no duplicate agent names, exactly
+one tool matches `front_man` (§3.1 "duplicate or missing agent references... an invalid front
+agent"); every tool has `name`/`function.description`/`instructions` (§2.1); every tool's own
+`tools[]` entries resolve to a local agent name or an absolute URL (§3.1 "missing agent
+references"); every `actions.agentTools` entry has a JSON-Schema-shaped `inputSchema` in
+`site-actions.js` (§2.1 "Invocation schemas"). Plus live, best-effort public-GET + CORS checks
+(§2/§3.4) that SKIP (not silently pass) when the sites aren't running.
+
+**Live-verified, not just statically:** started `vendor-console/server.js` and
+`auditor-gui/server.js` directly (no Midnight stack needed for this — `agent-manifest.json` is
+served straight off disk, independent of chain reachability; confirmed with `podman ps`/curl that
+this task touched nothing chain-related). `curl http://localhost:3200/agent-manifest.json` and
+`:3100/...` both returned `200` before the test even ran. Full run: **46 passed, 0 failed, 0
+skipped** (40 static + 6 live, all passing — `Access-Control-Allow-Origin: *` confirmed present on
+both manifests and both declared network-definition files, both public GET 200). Stopped both
+servers afterward (`pkill`), confirmed port 3200 unreachable again, `git status` clean of anything
+unintended.
+
+**Exact conformance claims being recorded here, per this task's own done condition:**
+- `agent-manifest.json` + `*.network.json` on vendor-console and auditor-gui conform to
+  AGENTIC-WEB-SPEC.md §2/§2.1/§3.1/§3.3's structural requirements, mechanically checked, both
+  statically and live (46/46).
+- Both are served public GET with CORS at their site's own derived base (`/agent-manifest.json`,
+  `/<network>.network.json`), confirmed live over real HTTP, not asserted from reading code alone.
+- Every capability either manifest claims (`actions.agentTools`) is proven, by a generator that
+  fails the build otherwise, to (a) exist as a real `site-actions.js` registration and (b) resolve
+  to a real, currently-registered `api-server`/site-server HTTP route — not aspirational text.
+- NOT claimed: `/api/tasks/:taskId/disclose` as an agent capability (deliberately omitted, see
+  above); an "Orchestrator" agent/network (not built, same reasoning); live peer-site composition,
+  a mounted browser runtime, or BYOK (all explicitly out of scope — separate, still-`[BLOCKED]`
+  BACKLOG tasks).
+
+**Committed:** `pipeline-audit-contract/agent-network-descriptor/` (README.md,
+capabilities.config.mjs, generate.mjs, agent-capabilities.json) and
+`pipeline-audit-contract/tests/agent-network-descriptor-spec.mjs`. No existing file touched —
+this was purely additive (no `.hocon`/`site-actions.js`/`agent-manifest.json`/`server.js` edits).
+
+**What's NOT done / next steps for whoever picks up the runtime task:** the disclose-capability
+and Orchestrator-network gaps above are real open design questions, not silently resolved —
+worth a human conversation before the next session touches this area. BACKLOG.md's task 6
+("Browser runtime") was, per its own heading, `[BLOCKED until the descriptor task is merged...]`
+— that precondition is now true; did not touch task 6 or its tag (one-task-per-night convention,
+same as every entry above), and did not untag anything myself (per this repo's own "human
+untags" convention) beyond what the task's own `[UNBLOCKED ...]` note already permitted for THIS
+task. `tests/agentic-web-{vendor,auditor}-e2e.mjs`'s own header comments say they're runnable
+"through tests/run-all.mjs" — confirmed by direct `grep` that neither they nor tonight's new
+`agent-network-descriptor-spec.mjs` are actually wired into `run-all.mjs`; flagging, not fixing
+(pre-existing gap for the first two, out of scope to silently absorb into this task).
