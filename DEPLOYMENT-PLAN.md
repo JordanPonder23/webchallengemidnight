@@ -24,6 +24,27 @@ same discipline evidently applied on 2026-12-10 too — not an oversight either 
 reflection, but consistent application of the same rule both times. See NOTES.md's 2026-12-15
 entry for the full re-verification trail.
 
+**2026-12-16/17 re-verification note:** tonight's "Deployment spike" task, dispatched a third
+time with the identical brief. `git diff --stat 0138e05..HEAD` (the last re-verification's
+commit) showed exactly three commits since: the MCP-server wiring for nightly-loop worktrees, the
+community-writeup re-verification, and the agent-network-descriptor build — the last one purely
+additive under its own new `agent-network-descriptor/` directory, confirmed (`grep -n
+"agent-network-descriptor" scripts/build-release.mjs` → no match) to touch nothing this plan's
+bundle, routes, or proxy logic depend on. So tonight's real finding, before even re-running the
+dry run, is **also a live-stack finding, not a code finding**: the known indexer-crash-loop trap
+had actually recurred on this host (`podman ps -a` showed `midnight-indexer` `Exited (1)` 18
+minutes prior; `podman logs midnight-indexer` showed the exact documented signature — wallet-
+indexer's `pool timed out while waiting for an open connection` tearing the whole indexer process
+down) — this gave §5's supervisor script a real crash to recover from instead of a synthetic one.
+`scripts/midnight-stack-supervisor.sh` run cold against it recovered the indexer via the
+documented step-1 plain restart in 40s, confirmed by a real GraphQL query (`{ block { height
+hash } }` → a real height) immediately after — the first time this script's actual restart
+branch, not just its healthy-path branch, has been exercised against a genuine crash in this
+plan's re-verification history. Full re-run of §6.3's dry run (build, boot with `DEBUG_MODE`
+unset, debug-lockdown check, deploy, both GUI proxies, CORS/CSP, supervisor against the bundle's
+own ports, full `seed-demo.mjs`) against tonight's code: **no drift, nothing needed fixing** — see
+§6.5 for the full transcript. See NOTES.md's 2026-12-16/17 entry for the complete trail.
+
 Everything in this plan was checked against the **actually running local stack** in this
 worktree (node :9944, indexer :8088, proof-server :6300 — confirmed healthy before writing
 a word of this plan) and, where noted, against the **real, live Midnight Preview/Preprod
@@ -582,6 +603,103 @@ the bundle or this plan until something wires it in) and the segment-ID autofill
 **Conclusion: the plan and both scripts are still accurate and still pass, unchanged, against
 tonight's code.** No edits were needed to `build-release.mjs` or
 `midnight-stack-supervisor.sh` themselves.
+
+### 6.5 Re-verification — 2026-12-16/17, against current code, with a real crash-loop recovery
+
+Checked first (same discipline as §6.4): `git diff --stat 0138e05..HEAD` showed the only
+code-shaped change since the last re-verification was `agent-network-descriptor/` (purely
+additive, confirmed not referenced by `scripts/build-release.mjs` or any served route — it is
+dev-time tooling, not a runtime artifact, so it needs nothing in the bundle). Community-writeup
+and MCP-config commits in the same range touch neither the deployed services nor this plan's
+claims.
+
+**Stack health check found a real, live recurrence of the documented indexer crash-loop**
+(`podman ps -a`: `midnight-indexer` `Exited (1)` ~18 minutes before this session started;
+`podman logs midnight-indexer` tail showed `wallet-indexer exited with ERROR ... pool timed out
+while waiting for an open connection` immediately followed by the indexer's own shutdown — the
+exact documented trap, not a new failure mode). Rather than restart it by hand, ran
+`scripts/midnight-stack-supervisor.sh` cold against the live stack to let it do what §5 claims it
+does unattended:
+
+```
+[...] OK    midnight-node (http://127.0.0.1:9944/health -> 200)
+[...] OK    midnight-proof-server (http://127.0.0.1:6300/version -> 200)
+[...] FAIL  midnight-indexer (http://127.0.0.1:8088/ready -> 000000) -- attempting documented restart procedure
+[...]        step 1: podman restart midnight-indexer
+[...] OK    midnight-indexer recovered after plain restart (40s)
+[...] FAIL  api-server (http://127.0.0.1:3000/health -> 000000)      <- nothing started yet, expected
+[...] FAIL  vendor-console (http://127.0.0.1:3200/ -> 000000)        <- nothing started yet, expected
+[...] FAIL  auditor-gui (http://127.0.0.1:3100/ -> 000000)           <- nothing started yet, expected
+```
+
+Step-1 (plain restart) resolved it in 40s, exactly as the script's own header comment claims the
+2026-12-07 recurrence resolved — step 2 (stop+rm+recreate) was never reached. Confirmed the
+recovery was real, not just a 200 on `/ready`, with a live GraphQL query immediately after:
+`{ block { height hash } }` → a real `{"height":7651,"hash":"a73d6209..."}`. This is the first
+time in this plan's re-verification history that the supervisor's actual restart branch — not
+just its healthy-path branch — has been exercised against a genuine crash, which is a stronger
+proof of §5's claim than either prior session had.
+
+**Full dry run re-run, on scratch ports** (3013 api-server / 3213 vendor-console / 3113
+auditor-gui — confirmed free via `ss -ltnp` first; `GUI_PORT`, not `PORT`, is the env var
+`vendor-console/server.js`/`auditor-gui/server.js` actually read — this session's own first
+attempt used `PORT` for all three and silently got the GUIs on their *default* 3200/3100 instead
+of the intended scratch ports; caught via `ss -ltnp` before anything else ran there, corrected,
+noted here so the next person re-running this doesn't repeat it):
+
+- `node scripts/build-release.mjs` — same four-line "OK" output as §6.2/§6.4, no new resolution
+  bugs.
+- Bundled `api-server` booted with `env -u DEBUG_MODE` on port 3013: `GET
+  /api/debug/circuit-calls` → `404`; `POST /api/deploy` → a real new on-chain address
+  (`861113e8...`).
+- Both bundled GUIs served on their scratch ports (200s); `GET /api/contract-status` and `GET
+  /api/segments` both proxied correctly through `vendor-console`/`auditor-gui` to the bundled
+  `api-server`.
+- CORS (`Access-Control-Allow-Origin: *` on `agent-manifest.json`, absent on
+  `/api/contract-status`) and CSP (`runtime/sandbox-worker.js`'s exact policy string:
+  `default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'`) re-checked
+  byte-for-byte via fresh `curl -D -` against tonight's bundle — unchanged from §1.3's claims.
+- `scripts/midnight-stack-supervisor.sh`, pointed at the scratch ports via `API_PORT=3013
+  VENDOR_PORT=3213 AUDITOR_PORT=3113` — all 6 checks `OK`, `exit 0`.
+- Full `scripts/seed-demo.mjs` against the bundle's running `api-server` over real HTTP,
+  `DEBUG_MODE` unset throughout, start to finish: admin bootstrap, 2 auditors + 1 HR onboarded, 3
+  vendors approved as contractors, **11/11 tasks newly inserted, 0 skipped**
+  (`VALLEYX-01/02/03`, `RIVERTI-01`, `COMPSPUR-01/02/03`, `TANKFARM-01/02`, `RIDGETRV-01/02` —
+  every `Status` the contract supports represented), each a real Schnorr-signed payload, a real
+  PLONK proof, and a real settled on-chain transaction. `GET /api/segments` afterward, on both
+  `api-server` directly and proxied through `vendor-console`, returned exactly the 5 distinct
+  segments those 11 tasks use.
+- Teardown: killed the three scratch processes (their actual child PIDs, found via `ss -ltnp`
+  after the shell's own background-job PIDs turned out to be the `env` wrapper, not the node
+  process itself — another small gotcha worth flagging for the next person scripting this),
+  removed the bundle (`dist/release/`), the scratch leveldb dir
+  (`deploy-spike-dryrun-1217/`), and the scratch `seed-manifest.json`. `git status --short`
+  showed a clean worktree both before and after. Node/indexer were confirmed healthy identically
+  before this session's health check and after teardown (indexer healthy because of the restart
+  above, not despite it — that restart is itself part of what this re-verification set out to
+  prove).
+
+**Conclusion: no drift, nothing needed fixing.** The only new finding tonight is operational, not
+a code finding: the supervisor's restart branch, previously only described, is now directly
+proven against a real crash.
+
+**BACKLOG.md left unchanged, deliberately, same reasoning as both prior entries:** the
+"Deployment spike" heading still carries no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag and no explicit
+"no go-ahead needed" pre-authorization clause in its own text. Flagging again, a third time, for
+the human: **the task's own done condition has now been independently met and re-confirmed three
+times** (2026-12-10, 2026-12-15, tonight); moving the heading to "Done / retired" remains a human
+call this session is not making unilaterally.
+
+**What's NOT done, same as the prior two entries, still true:** actual public deployment
+(correctly out of scope). systemd units not installed or tested. Page-level CSP for
+`index.html` not applied. VPS sizing still a reasoned floor, not benchmarked. The four §7 open
+questions are unchanged. `docs/midnight-context/` still does not exist anywhere findable from
+this worktree (`find . -iname '*midnight-context*'` empty, same gap the 2026-12-15
+community-writeup entry already flagged) — this task wrote no new Compact/SDK code and asked no
+new version-sensitive API question (every claim above came from reading this fork's own running
+containers/bundle directly), so CLAUDE.md rule 2/3 did not otherwise apply, but the missing
+directory means rule 4's "append to `docs/midnight-context/05-open-questions.md`" has nowhere to
+go — repeating the flag rather than silently dropping it.
 
 ---
 
