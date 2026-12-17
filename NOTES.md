@@ -1223,6 +1223,333 @@ text doesn't ask for, so it was left for a future, explicitly-scoped task rather
 here). Did not chase the `docs/midnight-context/` gap noted above beyond flagging it. Tasks
 4/5/6/8 in BACKLOG.md (descriptor/runtime/demo chain) untouched, same as every prior session.
 
+### 2026-12-16/17 — Overnight loop: Conforming agent-network descriptor — built, 46/46 live, drift check wired in
+
+Handed BACKLOG.md's "Conforming agent-network descriptor — emit the .json capabilities file"
+task, carrying `[UNBLOCKED 2026-12-15 — the identity adapter ... is merged ... Human go-ahead
+... already given 2026-12-14; do not re-ask.]`. Checked the prerequisite directly rather than
+trusting the tag (same discipline as every entry above): `identity-adapter/` exists, is real
+(41/41 parity + a live on-chain `signSubmitTask` settlement, per the 2026-12-15 entry above),
+and carries no `[BLOCKED]` tag of its own — a fair build, not another decline.
+
+**First finding: the two spec-required public artifacts already exist and were already real.**
+`git log --all` for `vendor-console/public/agent-manifest.json`/`auditor-gui/public/
+agent-manifest.json` showed commit `fbed435` (2026-12-07, "agentic-web: wire vendor-console and
+auditor-gui as conforming agent networks") is an ancestor of this branch's HEAD — both
+`agent-manifest.json`s, both `*.network.json`s, and both `.hocon` sources were already built via
+the vendored `agentify-website-skill/scripts/build_network.mjs`, already served with CORS by
+each site's own hand-rolled `server.js` (confirmed live below), and already statically validated
+clean by that tool. The 2026-12-10 decline entries above (for this same task) said no such
+artifact existed "in this worktree in any form" — re-checked that claim against `git log --all`
+and it does not hold up for this specific point: `fbed435` predates those sessions. Not correcting
+those entries' text (append-only), just flagging the discrepancy here per this file's own
+discipline, since a future session trusting "nothing existed" at face value would be wrong.
+
+**So what was actually missing, concretely:** (1) no declarative, machine-checked mapping from
+"agent capability" to "the real HTTP route it hits" — the `.hocon`/`site-actions.js` pair is the
+de facto source of truth but nothing cross-checked it against `api-server/server.js`'s actual
+routes; (2) no test mechanically validating either `agent-manifest.json`/`*.network.json` against
+AGENTIC-WEB-SPEC.md's own structural requirements (the existing `tests/agentic-web-{vendor,
+auditor}-e2e.mjs` prove *behavior* against a live chain, not *manifest structure* against the
+spec text); (3) BACKLOG's own task text names three capabilities ("submitTask via signed circuit
+call, /api/audit/* independent on-chain re-verification, /api/tasks/:taskId/disclose") and an
+agent roster ("Vendor Agent, Auditor Agent, optional Orchestrator") that do not fully match what
+was actually built in the 2026-12-07 session.
+
+**Flagging rather than silently resolving (per PROJECTCONTEXT.md's own rule for a BACKLOG/
+established-decision disagreement):** `/api/tasks/:taskId/disclose` is real and live
+(`api-server/server.js`, AUDITOR-role-gated `discloseTaskDetails`), but is deliberately NOT
+exposed as an agent/site-action capability on auditor-gui today — Task 29e (2026-12-01, explicit
+human direction, see `auditor-gui/server.js`'s own header comment) cut that site's scope down to
+"basically just a gui for auditor to compare data," and `auditor-gui/public/page.js`'s header
+comment says explicitly it does not resurrect the older disclose flow. Similarly, "optional
+Orchestrator" / a single multi-agent network was explicitly superseded by the 2026-12-07 addendum
+to `SPEC-GAP-ANALYSIS.md` §3 (two single-front-man networks, matching the vendored skill's own
+default). Built against what's REAL today, not against BACKLOG's stale text — reopening either
+decision is a human design conversation, not this task's call.
+
+**Built, all under `pipeline-audit-contract/agent-network-descriptor/`** (full rationale in its
+own `README.md`): `capabilities.config.mjs` (the declarative source-of-truth — Vendor Agent:
+`get_vendor_console_state`/`check_task_eligibility`/`submit_task`/`check_task_status`; Auditor
+Agent: `get_auditor_console_state`/`compare_record`/`list_records`; each capability carries its
+real `{method, path}` HTTP route, plus a `KNOWN_GAPS` entry recording the disclose omission with
+its citation trail) and `generate.mjs` (the generator — cross-checks every capability against (1)
+the real routes registered in `api-server/server.js` AND each site's own `server.js`, extracted by
+regex from the live source, not hand-copied; (2) each site's `site-actions.js` tool registrations;
+(3) each site's shipped `agent-manifest.json actions.agentTools`, both directions — then emits
+`agent-capabilities.json`, explicitly documented in its own `note` field as NOT one of the two
+spec-required public files, just a committed cross-cutting index).
+
+**Proved the drift check actually catches drift, not just that it passes today:** temporarily
+renamed `submit_task`'s configured route to `/api/tasks-renamed` — `generate.mjs` failed loudly
+(`declared route "POST /api/tasks-renamed" is not registered in api-server/server.js`), reverted,
+reran clean. Not a hypothetical claim — directly exercised.
+
+**Validator, `tests/agent-network-descriptor-spec.mjs`** — every check labeled with its exact
+AGENTIC-WEB-SPEC.md citation (§2/§2.1/§3.1/§3.3/§3.4) vs. `[convention]` for this repo's own
+non-spec-mandated choices, so the "validated against every structural requirement you can extract
+from AGENTIC-WEB-SPEC.md" claim stays precise rather than conflated with house style. Covers both
+published networks: manifest/network-definition JSON parses; `networks[0].{name,front_man,hocon}`
+present (§2 table); `llm_router`/`peer_policy` metadata present (§2); network definition has a
+non-empty `metadata.description` and non-empty `tools[]` (§2.1); no duplicate agent names, exactly
+one tool matches `front_man` (§3.1 "duplicate or missing agent references... an invalid front
+agent"); every tool has `name`/`function.description`/`instructions` (§2.1); every tool's own
+`tools[]` entries resolve to a local agent name or an absolute URL (§3.1 "missing agent
+references"); every `actions.agentTools` entry has a JSON-Schema-shaped `inputSchema` in
+`site-actions.js` (§2.1 "Invocation schemas"). Plus live, best-effort public-GET + CORS checks
+(§2/§3.4) that SKIP (not silently pass) when the sites aren't running.
+
+**Live-verified, not just statically:** started `vendor-console/server.js` and
+`auditor-gui/server.js` directly (no Midnight stack needed for this — `agent-manifest.json` is
+served straight off disk, independent of chain reachability; confirmed with `podman ps`/curl that
+this task touched nothing chain-related). `curl http://localhost:3200/agent-manifest.json` and
+`:3100/...` both returned `200` before the test even ran. Full run: **46 passed, 0 failed, 0
+skipped** (40 static + 6 live, all passing — `Access-Control-Allow-Origin: *` confirmed present on
+both manifests and both declared network-definition files, both public GET 200). Stopped both
+servers afterward (`pkill`), confirmed port 3200 unreachable again, `git status` clean of anything
+unintended.
+
+**Exact conformance claims being recorded here, per this task's own done condition:**
+- `agent-manifest.json` + `*.network.json` on vendor-console and auditor-gui conform to
+  AGENTIC-WEB-SPEC.md §2/§2.1/§3.1/§3.3's structural requirements, mechanically checked, both
+  statically and live (46/46).
+- Both are served public GET with CORS at their site's own derived base (`/agent-manifest.json`,
+  `/<network>.network.json`), confirmed live over real HTTP, not asserted from reading code alone.
+- Every capability either manifest claims (`actions.agentTools`) is proven, by a generator that
+  fails the build otherwise, to (a) exist as a real `site-actions.js` registration and (b) resolve
+  to a real, currently-registered `api-server`/site-server HTTP route — not aspirational text.
+- NOT claimed: `/api/tasks/:taskId/disclose` as an agent capability (deliberately omitted, see
+  above); an "Orchestrator" agent/network (not built, same reasoning); live peer-site composition,
+  a mounted browser runtime, or BYOK (all explicitly out of scope — separate, still-`[BLOCKED]`
+  BACKLOG tasks).
+
+**Committed:** `pipeline-audit-contract/agent-network-descriptor/` (README.md,
+capabilities.config.mjs, generate.mjs, agent-capabilities.json) and
+`pipeline-audit-contract/tests/agent-network-descriptor-spec.mjs`. No existing file touched —
+this was purely additive (no `.hocon`/`site-actions.js`/`agent-manifest.json`/`server.js` edits).
+
+**What's NOT done / next steps for whoever picks up the runtime task:** the disclose-capability
+and Orchestrator-network gaps above are real open design questions, not silently resolved —
+worth a human conversation before the next session touches this area. BACKLOG.md's task 6
+("Browser runtime") was, per its own heading, `[BLOCKED until the descriptor task is merged...]`
+— that precondition is now true; did not touch task 6 or its tag (one-task-per-night convention,
+same as every entry above), and did not untag anything myself (per this repo's own "human
+untags" convention) beyond what the task's own `[UNBLOCKED ...]` note already permitted for THIS
+task. `tests/agentic-web-{vendor,auditor}-e2e.mjs`'s own header comments say they're runnable
+"through tests/run-all.mjs" — confirmed by direct `grep` that neither they nor tonight's new
+`agent-network-descriptor-spec.mjs` are actually wired into `run-all.mjs`; flagging, not fixing
+(pre-existing gap for the first two, out of scope to silently absorb into this task).
+
+### 2026-12-16/17 — Overnight loop: Deployment spike — re-verified against current code, real crash-loop recovery proven
+
+Handed tonight's "Deployment spike" task, dispatched a third time with the identical brief
+(original build: `ad21081`, 2026-12-10; first re-verification: `0138e05`, 2026-12-15). Checked
+before assuming "already done" meant "nothing to do," same discipline as both prior entries:
+`git diff --stat 0138e05..HEAD` showed exactly three commits since — MCP-server wiring for
+nightly-loop worktrees, the community-writeup re-verification, and the agent-network-descriptor
+build — none touching `api-server`/`vendor-console`/`auditor-gui`/`contract`/`identity-adapter`.
+The descriptor commit is purely additive under its own new directory; confirmed via `grep -n
+"agent-network-descriptor" scripts/build-release.mjs` (no match) that it needs no accommodation
+in the deployment bundle. Read `docs/midnight-context/00-CLAUDE-INDEX.md` first per CLAUDE.md's
+Midnight rules — confirmed again, same as the 2026-12-15 community-writeup entry, that no such
+directory exists anywhere findable from this worktree (`find . -iname '*midnight-context*'`
+empty); this task wrote no new Compact/SDK code and asked no new version-sensitive API question,
+so the verify-first rules didn't otherwise bind, but the gap itself is real and still unresolved
+— flagging again rather than letting it go stale.
+
+**Stack health check surfaced a real, live crash, not a hypothetical one:** `podman ps -a` showed
+`midnight-indexer` `Exited (1)` ~18 minutes before this session started (node and proof-server
+both still healthy). `podman logs midnight-indexer` tail matched the documented signature
+exactly: `wallet-indexer exited with ERROR ... pool timed out while waiting for an open
+connection`, immediately followed by the indexer's own shutdown. Per NOTES.md's own standing
+rule ("the local indexer sometimes crash-loops under load — that's documented infra, restart it,
+don't 'fix' code for it") and per this task's own brief ("the known indexer-crash-loop restart
+procedure as a supervisor script"), the right move was to let `scripts/midnight-stack-
+supervisor.sh` do exactly what it's documented to do, cold, against the real crash — not restart
+it by hand first and then run the script against an already-healthy stack:
+
+```
+FAIL  midnight-indexer (http://127.0.0.1:8088/ready -> 000000) -- attempting documented restart procedure
+       step 1: podman restart midnight-indexer
+OK    midnight-indexer recovered after plain restart (40s)
+```
+
+Step 1 (plain restart) resolved it in 40s; step 2 (stop+rm+recreate) was never reached. Verified
+the recovery was real, not just an HTTP 200, with a live GraphQL query immediately after:
+`{ block { height hash } }` → a real `{"height":7651,"hash":"a73d6209..."}`, confirmed via direct
+`curl` against `/api/v4/graphql`, not assumed from `/ready` alone. This is the first time across
+all three deployment-spike sessions that the supervisor's actual restart branch — as opposed to
+its healthy-path branch — has been exercised against a genuine crash, which is strictly stronger
+evidence for §5's claim than either prior session had.
+
+**Full dry run re-run against tonight's code, on scratch ports** (3013 api-server / 3213
+vendor-console / 3113 auditor-gui — confirmed free via `ss -ltnp` before picking them, same
+discipline as every prior session's port-collision check):
+
+- `node scripts/build-release.mjs` — built clean, same four-line output as both prior runs, no
+  new resolution bugs.
+- Bundled `api-server` booted with `env -u DEBUG_MODE`: `GET /api/debug/circuit-calls` → `404`,
+  `POST /api/deploy` → a real new on-chain address (`861113e8...`).
+- A real gotcha hit and fixed in this session's own commands, not a repo bug: `vendor-
+  console/server.js`/`auditor-gui/server.js` read `GUI_PORT`, not `PORT`, for their listen port
+  (`api-server/server.js` reads `PORT`) — this session's first boot attempt set `PORT` for all
+  three and the two GUIs silently bound their *default* ports (3200/3100) instead of the intended
+  scratch ports. Caught via `ss -ltnp` before anything else ran against them, corrected to
+  `GUI_PORT`, restarted clean. Worth flagging for the next person scripting this dry run, since
+  nothing in either server errors or warns when the wrong env var is set — it just silently falls
+  back to its default.
+- Both bundled GUIs served correctly on the scratch ports once corrected; `GET
+  /api/contract-status` and `GET /api/segments` both proxied correctly through `vendor-console`/
+  `auditor-gui` to the bundled `api-server`.
+- CORS (`Access-Control-Allow-Origin: *` on `agent-manifest.json`, confirmed absent on
+  `/api/contract-status`) and CSP (`runtime/sandbox-worker.js` → `default-src 'none'; script-src
+  blob:; connect-src 'none'; worker-src 'none'`) re-checked byte-for-byte via fresh `curl -D -`
+  against tonight's bundle — unchanged.
+- `scripts/midnight-stack-supervisor.sh`, pointed at the scratch ports via `API_PORT=3013
+  VENDOR_PORT=3213 AUDITOR_PORT=3113` — all 6 checks `OK`, `exit 0`.
+- Full `scripts/seed-demo.mjs` against the bundle's running `api-server` over real HTTP, start to
+  finish, `DEBUG_MODE` unset throughout: admin bootstrap, 2 auditors + 1 HR onboarded, 3 vendors
+  approved as contractors, **11/11 tasks newly inserted, 0 skipped** (`VALLEYX-01/02/03`,
+  `RIVERTI-01`, `COMPSPUR-01/02/03`, `TANKFARM-01/02`, `RIDGETRV-01/02` — every `Status` the
+  contract supports represented), each a real Schnorr-signed payload, a real PLONK proof, and a
+  real settled on-chain transaction. `GET /api/segments` afterward, both directly on `api-server`
+  and proxied through `vendor-console`, returned exactly the 5 distinct segments those 11 tasks
+  use.
+
+**Result: no drift, nothing in the plan or either script needed a content fix.** The only new
+finding tonight is operational (the restart-branch proof above), not a code finding.
+
+**Teardown, confirmed clean:** killed the three scratch processes — their actual child PIDs,
+found via `ss -ltnp` after discovering the shell's own background-job PIDs were the `env` wrapper
+processes, not the node processes themselves (another small scripting gotcha, noted for the next
+person); removed the bundle (`dist/release/`), the scratch leveldb private-state dir this run's
+`MIDNIGHT_DB_NAME=deploy-spike-dryrun-1217` override created, and the scratch
+`seed-manifest.json`. `git status --short` showed a clean worktree both before touching anything
+and after teardown. Node and proof-server were never restarted or otherwise touched; the indexer
+was restarted exactly once, by the supervisor script itself as part of this task's own proof, and
+confirmed healthy (real GraphQL query, not just `/ready`) both before this session's dry run and
+after.
+
+**Updated `DEPLOYMENT-PLAN.md`:** added a short 2026-12-16/17 re-verification note up top and a
+new §6.5 ("Re-verification — 2026-12-16/17") immediately after §6.4's content, documenting the
+crash-loop recovery and the full dry-run transcript above. Original §0–§6.4 content untouched,
+per this project's "don't silently reconcile, write up the diff" discipline.
+
+**BACKLOG.md left unchanged, deliberately, same reasoning as both prior Deployment-spike
+entries:** the heading carries no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag and no explicit "no
+go-ahead needed" pre-authorization clause in its own text. Flagging a third time for the human:
+**the task's own done condition has now been independently met and re-confirmed three times**
+(2026-12-10, 2026-12-15, tonight, each against different live code and, tonight, against a real
+infra failure too); whether to move the heading to Done remains a human call this session is not
+making unilaterally.
+
+**What's NOT done, same as both prior entries, still true:** actual public deployment (correctly
+out of scope, never attempted). systemd units not installed or tested. Page-level CSP for
+`index.html` not applied. VPS sizing still a reasoned floor, not benchmarked. The four §7 open
+questions unchanged — not re-attempted tonight, since nothing in tonight's work touched a real
+testnet or a fresh node image. `docs/midnight-context/` still missing from this worktree, same
+gap the 2026-12-15 community-writeup entry already flagged — CLAUDE.md rule 4's "append to
+`docs/midnight-context/05-open-questions.md`" has nowhere to go until that directory exists;
+repeating the flag here rather than letting it quietly drop. Did not touch BACKLOG.md's
+now-unblocked "Browser runtime" task (one-task-per-night convention, same as every entry above).
+
+### 2026-12-16/17 — Overnight loop: Community-shareable writeup — re-verified a third time, fourth writeup added
+
+Handed BACKLOG.md's "Community-shareable writeup — bank the Potential Impact bonus" task a
+third time (original build 2026-12-10, `9721338`; first re-verification 2026-12-15, `c0a599b`).
+This run's own dispatch instructions carried explicit standing authorization to edit files and
+make judgment calls autonomously (no live human to ask tonight) — noted because that's what
+made the scope decision below mine to make rather than something to leave as a third identical
+proposal. Checked drift first, same discipline as both prior community-writeup sessions and
+tonight's earlier (separate-task) pattern: `git log --oneline c0a599b..HEAD` since the last
+re-verification touches exactly `agent-network-descriptor/` (new directory) and a
+`DEPLOYMENT-PLAN.md` note — `git diff --stat c0a599b..HEAD -- pipeline-audit-contract/api-server
+pipeline-audit-contract/vendor-console pipeline-audit-contract/auditor-gui
+pipeline-audit-contract/contract pipeline-audit-contract/identity-adapter
+pipeline-audit-contract/package.json pipeline-audit-contract/api-server/package.json` returns
+empty — none of the three existing writeups' cited files changed.
+
+**Verified the real stack first** (`podman ps`): node `:9944`/`health` → `200`, indexer
+`:8088`/`ready` → `200`, proof-server `:6300`/`health` → `200` (redis container present but
+`Exited` — unrelated, the content-store read path this product actually uses is SQLite, not
+Redis, per the 2026-12-15 segment-autofill entry's own finding).
+
+**Re-ran every check each of the three existing writeups' own "How to verify this yourself"
+section prescribes, against the real stack, same pass counts as both prior re-verifications:**
+`node tests/golden-vectors.mjs` → 69/0; `node tests/fast-verify.mjs` → 14/0; `node
+tests/task2-e2e.mjs` → 11/0 (deploy + bootstrap + onboard + addContractor + submitTask +
+browser-signed Task-29e comparator read, server stdout/stderr grepped for key material,
+none found); `grep -n "Intent.deserialize"
+api-server/node_modules/@midnight-ntwrk/wallet-sdk-facade/dist/index.js` → no matches, writeup
+3's "bug mechanism is gone from this resolved version" claim still holds. Every version pin
+in `community/README.md`'s table re-read directly from each package's own resolved
+`package.json` (root `package.json`'s dependencies block, `api-server/node_modules/`'s own
+overrides for `wallet-sdk-unshielded-wallet@3.1.0`/`wallet-sdk-facade@4.0.1`/
+`wallet-sdk-dust-wallet@4.1.0`/`wallet-sdk-shielded@3.0.1`, root-hoisted
+`compact-runtime@0.15.0`/`ledger-v8@8.1.3`/`onchain-runtime-v3@3.1.2`/`wallet-sdk@1.1.0`,
+`contract/node_modules`'s own `compact-runtime@0.16.0` override) — all byte-identical to what's
+documented. `compactc --version` → `0.31.0`; `compact --version` → `0.5.3` with managed compiler
+`0.36.1` active, `0.37.0` available — same two-install situation, still not acted on, same
+reasoning as every prior session (recompiling risks new `.zkir`/prover/verifier keys nothing in
+this task needs to touch). **Result: no drift, a third time, in the original three writeups.**
+
+**Scope decision, made deliberately rather than repeating a third identical "no drift" note:**
+the 2026-12-15 community-writeup entry above explicitly flagged `identity-adapter/` (built that
+same night) as "a real, related, newer artifact" but left writing it up "for a future,
+explicitly-scoped task rather than folded in here." Tonight's own `agent-network-descriptor/`
+build (2026-12-16/17 entry above) is a second such artifact. Judged that a third consecutive
+session confirming the exact same three files haven't changed was lower-value than this task's
+own stated purpose ("bank the Potential Impact bonus" — CHALLENGE-REQS.md item 10/11: more real
+shared tools score higher) than deferring the fourth writeup a second time. Added
+`community/04-agent-identity-adapter.md`, covering `identity-adapter/` — chosen over
+`agent-network-descriptor/` because it's the artifact that most directly embodies this fork's
+own strategic thesis (NOTES.md §4: "an agent's identity is a Jubjub keypair; its claims are
+signed commitments"), one writeup per session to keep each one actually reviewed rather than
+rushed (`agent-network-descriptor/` remains a flagged candidate for a future session, not
+silently dropped).
+
+**Every code excerpt in the new writeup copied verbatim, not paraphrased,** from
+`identity-adapter/lib/core.mjs` (the isomorphic signing core), `lib/nonce-tracker.mjs`,
+`node.mjs` (the Node entry point's exact resolution comment/code), and `test/live-submit.mjs`
+(the real onboarding-then-submit scenario). Both of the new writeup's own verification commands
+were re-run **fresh tonight**, not inherited from the 2026-12-15 identity-adapter entry's
+already-six-day-old log:
+- `node identity-adapter/test/parity.mjs` → **41 passed, 0 failed** (cross-environment signing
+  math parity, no chain needed).
+- `node identity-adapter/test/live-submit.mjs` → a real cold start against a disposable
+  `api-server` + fresh contract (`aeaca9b3eabf260bec4b0f654230a5ad92508daa2eda9b8d060541f883ae3dc7`),
+  ADMIN bootstrapped itself and onboarded HR (both via the existing `api-server/signing.js`), an
+  agent identity generated entirely by `identity-adapter/node.mjs` (`callerKey
+  b8eb14b0108169b27ebf761c38356cc896cee06d1ba2c36a085231ff2aa89488`) was proposed by HR for
+  `Role.CONTRACTOR` and approved by ADMIN, then signed and submitted a real `submitTask` call
+  with zero human identity involved in that step — settled, and independently confirmed via a
+  raw GraphQL query against the indexer (not a read-back through the spawned server): transaction
+  hash `d3bfe5fbe9233cf68cf864805c5cfdceac990f733127a95376c1148abee5f780`, block height `7850`.
+  Exact output quoted in the writeup's own verification section.
+
+**Updated `community/README.md`:** linked the new writeup (item 4 in the numbered list) and
+added a new "Re-verification — 2026-12-16/17, and a fourth writeup added" section at the bottom,
+same append-don't-silently-reconcile pattern as the 2026-12-15 section above it. The three
+original writeup files are untouched — every claim in them re-checked true tonight, nothing to
+correct.
+
+**BACKLOG.md left unchanged, deliberately, same reasoning as both prior community-writeup
+entries:** the heading carries no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag and no explicit
+pre-authorization for a scope expansion beyond "three writeups" either. Flagging for the human,
+same as before, with the added wrinkle this session introduces: **the original done condition
+(three self-contained writeups) has now been met and independently re-confirmed three times, and
+a fourth writeup beyond that literal scope now exists** — whether to update the task's own done
+condition text to "four," treat the fourth as a separate addendum, or something else, is a human
+call, not something this session resolved by editing BACKLOG.md's task text itself.
+
+**What's NOT done:** no writeup added for `agent-network-descriptor/` (flagged above, not
+silently dropped — a candidate for a future session). Did not re-run writeup 3's `signRecipe()`
+bypass experiment (same reasoning as 2026-12-15 — the file it touches hasn't changed since).
+`docs/midnight-context/` still missing from this worktree — flagged a third time now, since
+CLAUDE.md rule 4 still has nowhere to append to. Tasks 6 ("Browser runtime," now unblocked per
+tonight's earlier agent-network-descriptor entry) and 8 ("Demo seed + storyboard," still
+downstream of 6) untouched — one-task-per-night convention, same as every entry above.
+
 ### 2026-12-16 — Interactive session: retired Deployment spike and Community writeup
 
 Both headings had been flagged twice (2026-12-10 build, 2026-12-15 re-verification) as fully done
@@ -1238,9 +1565,15 @@ Checked the rest of the active queue before touching anything else, since the hu
 ("move things ready to be worked on into ready to run") could have been read as a blanket
 unblock request: re-read `loop-test-v4.sh`'s actual skip logic (anchored `^\[BLOCKED|
 ^\[REQUIRES-GO-AHEAD` match on the task body, confirmed at its 2026-12-14 fix comment) against
-BACKLOG.md's current tags. The descriptor task already carries `[UNBLOCKED 2026-12-15 ...]` —
-not a blocking tag, already eligible to run, nothing to change. Browser runtime and the demo
-storyboard task's `[BLOCKED until X is merged]` tags are sequencing gates whose stated
-prerequisite (descriptor merged; runtime merged) is still genuinely false — untagging either now
-would hand the loop a task before its real dependency exists. Left both tagged. Nothing else in
-BACKLOG.md carries a blocking tag.
+BACKLOG.md's current tags. At the time this decision was made, this session's view of BACKLOG.md
+(main's then-HEAD, `4707f48`) showed the descriptor task carrying `[UNBLOCKED 2026-12-15 ...]` —
+not a blocking tag — with nothing else to change. **Superseded by a concurrent run, reconciled at
+merge, not re-litigated:** an unmerged `night/20261216-171710` branch (commits at 17:38-18:04
+tonight, both of this session's own commits here came later, 18:44) had already built the
+descriptor task for real, re-verified Deployment spike and Community writeup a third time (adding
+a fourth writeup), and unblocked Browser runtime — all per the three Agent Log entries directly
+above this one. That branch was merged into `main` immediately after this session's own retirement
+commit; BACKLOG.md's post-merge state reflects the branch's newer facts (descriptor done,
+runtime unblocked), not this entry's now-stale "nothing to change" observation. Recording this
+mainly so a future reader of this entry doesn't trust its "still genuinely false" clause about the
+descriptor/runtime prerequisites past the point this merge note appears.

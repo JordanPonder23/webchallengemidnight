@@ -1,0 +1,122 @@
+{
+  "generatedAt": "2026-12-17T01:37:52.434Z",
+  "generatedBy": "agent-network-descriptor/generate.mjs",
+  "sourceOfTruth": "agent-network-descriptor/capabilities.config.mjs",
+  "note": "Cross-cutting index of real agent capabilities across every published network in this repo, mechanically checked against api-server/server.js's live routes, each site's site-actions.js, and each site's shipped agent-manifest.json. This file is NOT itself one of the two spec-required public artifacts (those are each site's own agent-manifest.json + *.network.json, already served with CORS at each site's root) -- it is internal documentation/tooling output, committed for transparency and re-checked by tests/agent-network-descriptor-spec.mjs.",
+  "agents": [
+    {
+      "id": "vendor",
+      "agentName": "pipeline_vendor_assistant",
+      "networkName": "pipeline_vendor",
+      "site": "vendor-console",
+      "manifestPath": "vendor-console/public/agent-manifest.json",
+      "description": "Checks contractor eligibility and submits a signed, on-chain pipeline maintenance task report.",
+      "capabilities": [
+        {
+          "name": "get_vendor_console_state",
+          "effect": "read",
+          "description": "Chain-connection banner, approved contractor identities, and current time.",
+          "httpApi": [
+            {
+              "method": "GET",
+              "path": "/api/contract-status"
+            }
+          ]
+        },
+        {
+          "name": "check_task_eligibility",
+          "effect": "read",
+          "description": "Read-only pre-check: would submit_task be accepted for this party/taskId right now.",
+          "httpApi": [
+            {
+              "method": "GET",
+              "path": "/api/tasks/:taskId"
+            }
+          ]
+        },
+        {
+          "name": "submit_task",
+          "effect": "irreversible",
+          "description": "Submit a signed, on-chain pipeline maintenance task report (submitTask circuit call).",
+          "httpApi": [
+            {
+              "method": "POST",
+              "path": "/api/tasks"
+            }
+          ]
+        },
+        {
+          "name": "check_task_status",
+          "effect": "read",
+          "description": "Read back a previously submitted task by taskId, including settlement state.",
+          "httpApi": [
+            {
+              "method": "GET",
+              "path": "/api/tasks/:taskId"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "auditor",
+      "agentName": "pipeline_auditor_assistant",
+      "networkName": "pipeline_auditor",
+      "site": "auditor-gui",
+      "manifestPath": "auditor-gui/public/agent-manifest.json",
+      "description": "Independently verifies a pipeline maintenance record against its on-chain commitment.",
+      "capabilities": [
+        {
+          "name": "get_auditor_console_state",
+          "effect": "read",
+          "description": "Chain-connection banner, onboarded AUDITOR identities, and comparable record kinds.",
+          "httpApi": [
+            {
+              "method": "GET",
+              "path": "/api/contract-status"
+            }
+          ]
+        },
+        {
+          "name": "compare_record",
+          "effect": "read",
+          "description": "Independent on-chain re-verification: recompute and compare a record's commitment. Requires a real signed proof of Role.AUDITOR.",
+          "httpApi": [
+            {
+              "method": "POST",
+              "path": "/api/audit/tasks/:taskId"
+            },
+            {
+              "method": "POST",
+              "path": "/api/audit/project/members/:identityHash"
+            },
+            {
+              "method": "POST",
+              "path": "/api/audit/project/info"
+            }
+          ]
+        },
+        {
+          "name": "list_records",
+          "effect": "read",
+          "description": "List every recordId the content store holds. Requires a real signed proof of Role.AUDITOR.",
+          "httpApi": [
+            {
+              "method": "POST",
+              "path": "/api/audit/records"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "knownGaps": [
+    {
+      "httpApi": {
+        "method": "POST",
+        "path": "/api/tasks/:taskId/disclose"
+      },
+      "reason": "Real, live route (AUDITOR-role-gated discloseTaskDetails call). Not exposed as a site-action/agent capability on auditor-gui: Task 29e (2026-12-01, explicit human direction) deliberately narrowed that site to comparison only. See this file's own header comment for the full citation trail."
+    }
+  ]
+}

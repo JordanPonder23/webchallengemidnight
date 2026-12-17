@@ -40,6 +40,11 @@ resources" field:
    this fork's actual pinned SDK versions — the honest result of
    actually re-testing an inherited workaround instead of trusting the
    comment above it.
+4. [**Agent identity adapter**](04-agent-identity-adapter.md) — give an
+   autonomous agent a real on-chain identity by routing it through the
+   *same* keypair/signature/onboarding path a human already uses, instead
+   of building a parallel "agent auth" mechanism. Added 2026-12-17 (see
+   the dated section below for why this is a fourth writeup, not three).
 
 ## Versions this was all proven against
 
@@ -168,3 +173,80 @@ specific experiment before trusting writeup 3's claim again.
 
 **Conclusion: no drift.** All three writeups' evidence, version tables,
 and code excerpts still match this fork's actual current state exactly.
+
+## Re-verification — 2026-12-16/17, and a fourth writeup added
+
+Handed the identical "Community-shareable writeup — bank the Potential
+Impact bonus" brief a third time. Checked for drift the same way as the
+2026-12-15 entry above before deciding what tonight's actual job was:
+`git log --oneline c0a599b..HEAD` (the commit that closed out the last
+re-verification) touches exactly `agent-network-descriptor/` and a
+`DEPLOYMENT-PLAN.md` re-verification note — neither modifies
+`api-server/signing.js`, `api-server/midnight-client.js`,
+`vendor-console/public/signing-browser.js`, or any `package.json` these
+three writeups cite; `git diff --stat c0a599b..HEAD` against those exact
+paths returns nothing. Re-ran every check each writeup's own "How to
+verify this yourself" section prescribes, against the real local stack
+(node `:9944`, indexer `:8088`, proof-server `:6300`, all healthy per
+`podman ps` before touching anything): `node tests/golden-vectors.mjs` →
+**69 passed, 0 failed**; `node tests/fast-verify.mjs` → **14 passed, 0
+failed**; `node tests/task2-e2e.mjs` → **11 passed, 0 failed**; `grep -n
+"Intent.deserialize" api-server/node_modules/@midnight-ntwrk/wallet-sdk-facade/dist/index.js`
+→ no matches, same as both prior re-verifications. Every version pin in
+the table above re-read directly from each package's own resolved
+`package.json` (root vs. `api-server/`'s own override) — all unchanged.
+**No drift, a third time**, in the original three writeups.
+
+**What's different tonight:** rather than stop at a third identical
+"no drift" confirmation, this session added a **fourth writeup**,
+[`04-agent-identity-adapter.md`](04-agent-identity-adapter.md), covering
+`pipeline-audit-contract/identity-adapter/` — a real, reusable artifact
+built 2026-12-15 (see NOTES.md's same-dated Agent Log entry) that did not
+exist when this directory's original three-writeup scope was set. The
+2026-12-15 re-verification entry above explicitly flagged
+`identity-adapter/` as "a real, related, newer artifact" but left adding
+a writeup for it "for a future, explicitly-scoped task rather than
+folded in here." Judged that the clearest way to actually *increase* the
+Potential Impact bonus this task exists to bank — rather than repeat a
+now-three-times-redundant drift check on the same three files — was to
+write that future writeup now, under this same task heading, rather than
+defer it a second time. This is a scope decision beyond BACKLOG.md's own
+task text (which names exactly three patterns), made because tonight's
+run carries explicit standing authorization to edit files and make
+judgment calls without a live human to ask (see this run's own dispatch
+instructions); flagging it here rather than silently treating "three"
+and "four" as interchangeable, consistent with this project's own
+discipline for scope decisions.
+
+Every code excerpt in the new writeup is copied verbatim from
+`identity-adapter/lib/core.mjs`, `lib/nonce-tracker.mjs`, `node.mjs`, and
+`test/live-submit.mjs` — not paraphrased. Both of its own verification
+commands were re-run fresh tonight, not inherited from the 2026-12-15
+entry's log: `node identity-adapter/test/parity.mjs` → **41 passed, 0
+failed**; `node identity-adapter/test/live-submit.mjs` → a real cold
+start (fresh contract `aeaca9b3eabf...`), a real agent identity proposed
+by HR and approved by ADMIN through the real onboarding circuits, a real
+signed `submitTask` call, independently confirmed via a raw GraphQL query
+against the indexer at block height `7850` (tx hash `d3bfe5fb...`) — the
+exact output is quoted in the writeup's own verification section.
+
+**BACKLOG.md left unchanged, same reasoning as every prior entry for this
+task:** the heading carries no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag and
+no explicit pre-authorization clause for a scope expansion either.
+Flagging for the human, same as the two prior re-verifications flagged
+their own tasks: the original three-writeup done condition has now been
+independently met and re-confirmed three times, **and** a fourth writeup
+now exists beyond that done condition's literal text — whether to fold
+the fourth into the task's own "done condition" wording, or treat it as
+a separate addendum, is a human call this session is not making
+unilaterally by editing BACKLOG.md's task text.
+
+**What's NOT done:** no writeup added for `agent-network-descriptor/`
+(the other new reusable artifact flagged in NOTES.md's 2026-12-16/17
+entry) — one new writeup per session felt like the right pace to keep
+each one actually reviewed rather than rushed; that artifact remains a
+flagged candidate for a future session. Did not re-run writeup 3's
+`signRecipe()` bypass experiment, same reasoning as 2026-12-15 (nothing
+in the file it touches has changed). Did not touch
+`docs/midnight-context/` (still missing from this worktree, same gap
+flagged in the 2026-12-15 and 2026-12-16/17 entries elsewhere).
