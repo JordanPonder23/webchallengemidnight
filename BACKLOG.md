@@ -25,6 +25,16 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
   proof-server :6300) is up before blaming code.
 - Run rules: hard cap 8 tasks/night, 90-min per-task timeout, `[BLOCKED]`/`[REQUIRES-GO-AHEAD]`
   tagged headings are skipped by the orchestrator without invoking the agent. Untag to unlock.
+- **`docs/midnight-context/` is real and DOES exist** — at the absolute path
+  `/home/claudekaren/projects/docs/midnight-context/`, one level above this entire
+  `openAgenticWebChallenge/` tree (confirmed readable from inside a nightly worktree via that
+  absolute path, 2026-12-20). CLAUDE.md's "this workspace root" means the directory CLAUDE.md
+  itself lives in (`/home/claudekaren/projects/`), not this fork's own repo root or its nightly
+  worktree root. **Do not re-run `find . -iname '*midnight-context*'` and trust an empty result**
+  — a relative `find .` can never see a directory one level above the worktree it's run from, and
+  five separate NOTES.md entries (2026-12-15 onward) did exactly that and wrongly concluded the
+  directory was missing, even though an earlier 2026-12-15 entry had already found it correctly at
+  this same absolute path. Always check the absolute path directly before concluding it's missing.
 
 ---
 
