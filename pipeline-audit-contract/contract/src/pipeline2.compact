@@ -499,8 +499,8 @@ circuit isOnCurveJubjub(x: Field, y: Field): Boolean {
 // limited to, the identity itself.
 circuit isCorrectSubgroupJubjub(x: Field, y: Field): Boolean {
     const pt = constructJubjubPoint(disclose(x), disclose(y));
-    const eightP = ecMul(pt, 8);
-    const identity = constructJubjubPoint(0, 1);
+    const eightP = ecMul(pt, 8 as JubjubScalar);
+    const identity = constructJubjubPoint(0 as Field, 1 as Field);
     return disclose(eightP) != disclose(identity);
 }
 
@@ -540,7 +540,7 @@ circuit verifySchnorrEq(
     // exploitable case Task 14 found (ecMul(identity, c) is the identity
     // for ANY c, making the verification equation independent of the
     // challenge). See NOTES.md "Task 14" / "Task 17".
-    assert(pubKeyX != 0 || pubKeyY != 1, "Invalid public key: identity element");
+    assert(pubKeyX != (0 as Field) || pubKeyY != (1 as Field), "Invalid public key: identity element");
     // Task 17 fix, step 2: the complete fix -- real on-curve + correct-
     // subgroup validation for BOTH the claimed public key and the
     // signature's R component (constructJubjubPoint performs neither
@@ -550,8 +550,8 @@ circuit verifySchnorrEq(
 
     const pk = constructJubjubPoint(disclose(pubKeyX), disclose(pubKeyY));
     const r = constructJubjubPoint(disclose(sigRx), disclose(sigRy));
-    const lhs = ecMulGenerator(disclose(sigS));
-    const rhs = ecAdd(r, ecMul(pk, disclose(c)));
+    const lhs = ecMulGenerator(disclose(sigS) as JubjubScalar);
+    const rhs = ecAdd(r, ecMul(pk, disclose(c) as JubjubScalar));
     return disclose(lhs) == disclose(rhs);
 }
 
@@ -636,7 +636,7 @@ struct ProposeOnboardPayload {
 
 circuit proposeOnboardDigest(newUserPubKeyX: Field, newUserPubKeyY: Field, requestedRole: Role): Field {
     const payload = ProposeOnboardPayload {
-        tag: 1012, newUserPubKeyX: newUserPubKeyX, newUserPubKeyY: newUserPubKeyY, requestedRole: requestedRole
+        tag: 1012 as Field, newUserPubKeyX: newUserPubKeyX, newUserPubKeyY: newUserPubKeyY, requestedRole: requestedRole
     };
     return transientHash<ProposeOnboardPayload>(disclose(payload));
 }
@@ -755,7 +755,7 @@ struct SetMemberAccessPayload {
 }
 
 circuit setMemberAccessDigest(targetKeyId: Bytes<32>, level: AccessLevel, rand: Bytes<32>): Field {
-    const payload = SetMemberAccessPayload { tag: 2101, targetKeyId: targetKeyId, level: level, rand: rand };
+    const payload = SetMemberAccessPayload { tag: 2101 as Field, targetKeyId: targetKeyId, level: level, rand: rand };
     return transientHash<SetMemberAccessPayload>(disclose(payload));
 }
 
@@ -773,7 +773,7 @@ struct SetProjectInfoPayload {
 
 circuit setProjectInfoDigest(nameHash: Bytes<32>, descriptionHash: Bytes<32>, scopeHash: Bytes<32>, rand: Bytes<32>): Field {
     const payload = SetProjectInfoPayload {
-        tag: 2102, nameHash: nameHash, descriptionHash: descriptionHash, scopeHash: scopeHash, rand: rand
+        tag: 2102 as Field, nameHash: nameHash, descriptionHash: descriptionHash, scopeHash: scopeHash, rand: rand
     };
     return transientHash<SetProjectInfoPayload>(disclose(payload));
 }
@@ -819,7 +819,7 @@ export circuit bootstrapAdmin(
     sigS: Field,
     nonce: Uint<64>
 ): [] {
-    const keyId = verifySignedCaller(pubKeyX, pubKeyY, sigRx, sigRy, sigS, nonce, 0);
+    const keyId = verifySignedCaller(pubKeyX, pubKeyY, sigRx, sigRy, sigS, nonce, 0 as Field);
     assert(!disclose(adminBootstrapped), "Admin already bootstrapped");
     roleRegistry.insert(disclose(keyId), Role.ADMIN);
     // Task 11: every identity this contract ever creates starts active --
