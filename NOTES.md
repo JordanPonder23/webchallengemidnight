@@ -2060,3 +2060,211 @@ moves headings to Done" convention) — flagging that **this task's own done con
 Advanced, type a real record ID, see its real audit/compare result, switch back — verified against
 a real cold-started stack with a real seeded task) is met and directly demonstrated above**, same
 shape as the vendor-console sibling's own done condition.
+
+### 2026-12-20 — Overnight loop: Deployment — verified against real Preview, found it's currently impossible, consolidated VPS runbook
+
+Handed BACKLOG.md's "Deployment — verify against the real Preview network, finish a copy-paste
+VPS runbook" task. Read PROJECTCONTEXT.md and this file in full first, per standing instruction.
+Confirmed before touching anything: local stack healthy (`podman ps` — node/proof-server/indexer
+all `Up`/`healthy`; `pipeline-redis` also up, left running by a prior session, not touched).
+`git status --short` showed one pre-existing, already-flagged, out-of-scope modification
+(`pipeline-audit-contract/package-lock.json`'s three `license` field flips — see the auditor-gui
+entry directly above this one; left exactly as found, same reasoning).
+
+**Part 1: point the stack at real Preview, attempt one real deploy→submitTask→audit cycle.**
+
+Read `DEPLOYMENT-PLAN.md`'s existing §3.2/§7 first (Preview confirmed reachable by a prior
+session's `curl`, two open questions logged: the `wss://` vs `https://` node-URL scheme, and
+the faucet funding flow never exercised). `docs/midnight-context/` still does not exist anywhere
+findable from this worktree (`find . -iname '*midnight-context*'` empty — same gap every prior
+session touching this file has flagged; repeating rather than dropping it). This task writes no
+new Compact/circuit code and the real finding below came from the `midnight` MCP server's own
+doc search (CLAUDE.md's "supplementary source... does NOT replace /midnight-verify:verify for
+version-sensitive correctness" caveat doesn't bind here, since nothing below asserts a Compact/
+circuit-level claim — it's an SDK/network compatibility claim, sourced from Midnight's own
+published compatibility matrix, not from training memory).
+
+Wrote `pipeline-audit-contract/scripts/preview-wallet-probe.mjs` (committed) — a standalone probe,
+deliberately NOT calling `midnight-client.js`'s real `connectAndInit()`, because
+`registerForDustGeneration` (`midnight-client.js:112-152`) has a latent bug: when a wallet has
+**never** held any NIGHT at all, `state.unshielded.availableCoins` is empty, so the function takes
+the "NIGHT already registered, wait for dust" branch instead of the "register these UTXOs" branch
+— and then waits forever, since no NIGHT ever arrives to generate dust from. Not fixed (out of
+scope, and moot once funded — see below), just avoided in the probe and flagged here so nobody
+boots the real `server.js` against an unfunded Preview wallet and wonders why it hangs.
+
+Step 1 — derive a wallet, no network call:
+
+```
+$ node scripts/preview-wallet-probe.mjs
+Seed source: freshly generated
+Network:            preview
+Unshielded address: mn_addr_preview1d2mnvtlaa6gxfclrfg2lcm4kv93r8dwwkmxgjapppxxy9w0me22smrwj60
+```
+
+Seed persisted to `wallets/preview-admin.env` (gitignored, matches the existing
+`pipeline-audit-contract/wallets/*.env` rule — confirmed absent from `git status`).
+
+Step 2 — real connectivity test, `--sync` flag, against the real live Preview node + indexer
+(`https://rpc.preview.midnight.network`, `https://indexer.preview.midnight.network/api/v4/graphql`,
+local proof server unused for this step):
+
+```
+$ timeout 60 node scripts/preview-wallet-probe.mjs --sync
+...
+--sync passed: starting WalletFacade against Preview, waiting for sync...
+Wallet.Sync: ({ readonly id: number; ... event: ledger.Event })
+└─ Transformation process failure
+   └─ Failed to decode ledger event payload
+  issue: Transformation {
+    actual: {
+      id: 4709,
+      raw: '6d69646e696768743a6576656e745b7631345d3a...',
+      protocolVersion: 2001100,
+      maxId: 496574
+    },
+    issue: Unexpected { message: 'Failed to decode ledger event payload' }
+  }
+```
+
+This resolves open question §7#1 (the `wss://`/`https://` scheme): `https://` is correct — the
+`WalletFacade` got past connection and into live sync against the real Preview indexer, failing
+only at the decode step, 14 times in a row over the 60s run (identical failure, not a flaky
+blip). One instance's `actual.type` was `'DustInitialUtxo'`; this is a REAL live event Preview's
+indexer sent, not malformed input from this script.
+
+**Root-caused via the `midnight` MCP server's doc search against Midnight's own published docs,
+not guessed:** queried `mcp__midnight__search_midnight_knowledge_sources` for "What wallet-sdk and
+ledger version is required to connect to the Midnight Preview testnet today." Result,
+`docs.midnight.network/relnotes/support-matrix#known-incompatible-combinations`:
+
+> Wallet SDK 1.x, including 1.2.0, with Mainnet, Preview, or Preprod: Wallets on Wallet SDK 1.x
+> can't transact on ledger 9.
+>
+> Midnight.js 4.1.1 with Mainnet, Preview, or Preprod: Midnight.js 4.1.1 builds ledger 8
+> transactions, which ledger 9 networks reject.
+
+And `docs.midnight.network/relnotes/ledger-9#ledger-version-on-each-network`: **Preview
+relaunched as a brand-new chain on 2026-11-07 and moved to ledger 9** — same generation as
+Mainnet now, with "Contracts, balances, and transaction history from the old ledger 8 chain are
+gone." This repo's pins, confirmed via `cat api-server/package.json` and
+`contract/src/pipeline2-out/compiler/contract-info.json`: `@midnight-ntwrk/wallet-sdk@^1.1.0`,
+`@midnight-ntwrk/midnight-js@^4.1.1`, `@midnight-ntwrk/ledger-v8@^8.1.1`, Compact toolchain
+`0.31.0` — all ledger-8 generation, exactly the row the matrix names. `npm view
+@midnight-ntwrk/wallet-sdk version` / `@midnight-ntwrk/ledger-v9` (doesn't even exist under the
+old scope) confirm the fix lives under the NEW `@midnightntwrk` (no hyphen) npm scope entirely —
+`@midnightntwrk/wallet-sdk@2.0.1`, `@midnightntwrk/midnight-js@6.0.0` — a bigger migration than a
+version bump.
+
+**This is NOT a funding or config problem — it would block a transaction before funding ever
+mattered.** Confirmed the funding path is independently blocked too, so nobody downstream
+mistakes "well at least fund it and see": downloaded and grepped the faucet SPA's own JS bundle
+(`curl https://faucet.preview.midnight.network/assets/index-*.js`) — references `Turnstile`
+directly (Cloudflare's bot-check). The `midnight` MCP's doc search independently confirms: "The
+faucet is a human-facing web page (no programmatic drip endpoint)"
+(`midnight-examples/examples/hello-world/README.md`). Not attempted to automate past this — it's
+an anti-abuse gate, and moot given the finding above regardless.
+
+**Why this isn't fixed tonight:** moving to the ledger-9-compatible stack means recompiling the
+Compact contract with a newer toolchain (0.36.1 or 0.37.0, not the committed `0.31.0`). Midnight's
+own docs, same support-matrix page: "A recompile can change a circuit's verifier key, so a
+contract that is already deployed may need its keys replaced." NOTES.md §6/CLAUDE.md: the
+`compactc` version pin is load-bearing, and the signature scheme is "done, verified, load-bearing
+— never reopen it." A verifier-key change from a forced recompile is exactly the kind of
+signature-scheme-adjacent risk those rules exist to prevent an unattended session from taking.
+This is a deliberate, human-scoped future task (a real ledger-9 migration: new toolchain, new
+runtime, new wallet-sdk/midnight-js major versions, almost certainly a new local devnet node/
+indexer/proof-server image set too, since the current `midnight-node:0.22.3`/
+`indexer-standalone:4.0.1` pins are the OTHER side of this same ledger-8/9 split) — not something
+to start at 2am with no one watching.
+
+**Result for this part of the done condition:** one real deploy+submitTask+audit cycle against
+Preview was **not completed** — but the task's own framing ("converting 'dry-run tested locally'
+into 'verified against the actual target network'") **was** carried out, and the verification
+result is that it's currently impossible with this repo's pinned stack, for a reason that has
+nothing to do with this repo's own code quality (the signature scheme, the contract, the GUIs,
+the local-devnet deploy/submit/audit cycle all remain exactly as solid as every prior session's
+re-verification found them — this is purely an external-network-generation mismatch). Logged in
+`DEPLOYMENT-PLAN.md` §3.2 (top-of-file note + inline), §7 (new item #0, #1 resolved, #2/#3
+reframed), §8 (checklist updated honestly — ticked "verified against Preview" with the actual
+result, unticked "cycle completed against Preview").
+
+**Part 2: consolidated copy-paste VPS runbook — `DEPLOYMENT-PLAN.md` §9, new section, committed.**
+
+Re-verified every specific in §1–§5 against the real current files tonight rather than trusting
+the existing prose (task's own instruction):
+
+- Ports/env-var names re-grepped from source, all confirmed unchanged from §1–§5's existing
+  claims: `api-server/server.js:23-24` (`PORT`=3000, `HOST` default `0.0.0.0` **not**
+  `127.0.0.1` — flagged explicitly in the new §9.5, since the plain-shell runbook steps need
+  `HOST=127.0.0.1` set explicitly or api-server binds every interface by default; the §5.1
+  systemd unit already sets it correctly, the bare-shell version didn't have anything forcing
+  that until tonight's §9.5 called it out), `vendor-console/server.js:38-39` / `auditor-gui/
+  server.js:39-40` (`GUI_PORT`=3200/3100, `API_SERVER_URL`).
+- **Real, newly-found bug in the existing deployment story, not previously caught by three prior
+  "Deployment spike" re-verifications** (because none of them tested a FRESH machine — every
+  prior dry run symlinked back to this worktree's own already-correct `node_modules`, which the
+  `build-release.mjs` header comment already honestly flagged as untested: "does NOT re-prove
+  `npm install` portability"). Tested it for real tonight in a disposable `/tmp` sandbox (outside
+  this worktree, cleaned up after):
+  1. Built the bundle (`node scripts/build-release.mjs`), copied `dist/release/` to a scratch dir,
+     stripped all symlinks (simulating what a fresh VPS would actually have), ran `npm install
+     --legacy-peer-deps --no-audit --no-fund` against it. Result:
+     `node_modules/@midnight-ntwrk/compact-runtime` resolved to `0.15.0` with **no**
+     `contract/node_modules` override — the exact "Version mismatch: compiled code expects
+     0.16.0, runtime is 0.15.0" crash class `build-release.mjs`'s own header already documents as
+     a known trap, except this time a symlink can't fix it (fresh machine, nothing to symlink
+     from). Root cause: the bundle ships no `package-lock.json` and omits the `counter-cli`
+     workspace entirely — both of which the real dev tree has.
+  2. Re-tested with the FULL `pipeline-audit-contract/` source tree instead (rsync'd minus
+     `node_modules`/`dist`/leveldb dirs, `package-lock.json` and `counter-cli/` both present),
+     same fresh `npm install --legacy-peer-deps`. Result: `contract/node_modules/@midnight-ntwrk/
+     compact-runtime@0.16.0` resolved correctly this time — confirmed by `find . -path
+     '*/compact-runtime/package.json'` showing exactly the three expected copies (root 0.15.0,
+     `contract/node_modules` override 0.16.0, `compact-js`'s own nested 0.16.0).
+  3. Booted `api-server` from that fresh-installed full-tree copy for real (`PORT=3091
+     HOST=127.0.0.1 MIDNIGHT_DB_NAME=vps-sim-test node server.js`, pointed at this worktree's
+     already-running local node/indexer/proof-server, not Preview): `GET /health` → `200`, real
+     reconnected contract address; `GET /api/debug/circuit-calls` → `404` with `DEBUG_MODE`
+     unset. Killed the test process and removed the scratch dirs after.
+  - **Conclusion, written into `DEPLOYMENT-PLAN.md` §9.2/§9.3 and corrected in
+    `scripts/build-release.mjs`'s own header comment (small doc-only edit, no logic changed):**
+    a real VPS deploy must `npm install` (not `npm ci` — no lockfile ships in the bundle either
+    way) against the FULL source tree with its `package-lock.json`, not against the pruned
+    `dist/release/` bundle. The bundle's real remaining value is as the secret-free "what's
+    load-bearing" reference §1 already describes, and for same-machine dry runs like §6 — not as
+    the thing you copy to a fresh machine. This was previously asserted as fact (`build-release
+    .mjs`'s own comment said "the real VPS runbook step is `npm ci`...") without ever actually
+    being tested against a fresh machine; now it has been, and the original claim was wrong.
+  - Also found: `midnight-local-dev/` (where `standalone.yml` lives) is a **sibling** of
+    `pipeline-audit-contract/` at this worktree's root, not nested inside it — confirmed via
+    `find . -maxdepth 2 -iname standalone.yml`. §9.2/§9.4 were written to copy and reference both
+    directories correctly; a human copy-pasting only `pipeline-audit-contract/` per §3.1's
+    original prose (which doesn't call out the sibling relationship) would have missed it.
+- `scripts/midnight-stack-supervisor.sh`'s health-check URLs/env-var-override names re-read from
+  its own header — unchanged from §5's existing claims, no drift.
+
+`DEPLOYMENT-PLAN.md` §9 is the actual deliverable: one linear, copy-paste sequence (prerequisites
+→ get the code on the box → install deps correctly → bring up the Midnight stack → start the
+three Node processes with the right env vars → reverse proxy + TLS → verify the deployed posture
+→ ongoing health → a pointer to what changes once the ledger-9 migration in §7#0 lands). Covers
+the **local-devnet-backed** deployment, since that's the only one this stack can actually run
+today — not a limitation invented by this plan, the direct consequence of §7#0.
+
+**What's NOT done:** actual public deployment (correctly out of scope, never attempted — no VPS
+exists yet per this task's own framing, and no push/remote/clone from this worktree). The ledger-9
+migration itself (§7#0) — deliberately not started, flagged for a human decision. systemd units
+still not installed/tested on a real systemd (no systemd in this worktree, same as every prior
+Deployment-spike entry). §7#4 (block-limit ceiling on a fresh node image) and §7#5 (VPS sizing
+benchmark) unchanged — nothing in tonight's work touched a fresh node image or constrained
+hardware. `docs/midnight-context/` still doesn't exist — repeating the flag a fourth time now,
+since CLAUDE.md rule 4's "append to `docs/midnight-context/05-open-questions.md`" still has
+nowhere to go.
+
+**Teardown confirmed clean:** `/tmp` sandbox directories removed (full-repo-test, release-test,
+the downloaded faucet JS); the in-worktree `dist/release` test bundle removed (`dist/` is
+gitignored, so this left no git diff either way); the one scratch `api-server` test process
+(PID 85906) killed and confirmed stopped. `git status --short` at the end: only this task's own
+new/changed files (`scripts/preview-wallet-probe.mjs` new, `scripts/build-release.mjs`'s header
+comment corrected, `DEPLOYMENT-PLAN.md` updated, this entry) plus the pre-existing, already-
+flagged `package-lock.json` license drift, untouched.

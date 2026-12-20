@@ -14,13 +14,27 @@
 // node_modules handling: symlinked back to this workspace's own installed
 // node_modules (fast, zero network risk, correct for THIS host) rather
 // than reinstalled fresh. This proves the pruned SOURCE layout boots
-// correctly; it does NOT re-prove `npm install` portability, which this
-// exact node_modules tree already proves by being what every other test
-// in this repo runs against. DEPLOYMENT-PLAN.md's real VPS runbook step
-// is `npm ci --omit=dev --legacy-peer-deps` run ON the target host --
-// a symlink can't cross machines anyway. See DEPLOYMENT-PLAN.md's
-// "Artifact bundle" section for this called out explicitly, not silently
-// assumed equivalent.
+// correctly; it does NOT prove `npm install` portability, and a symlink
+// can't cross machines anyway.
+//
+// CORRECTED 2026-12-20 (empirically, not guessed -- see DEPLOYMENT-PLAN.md
+// §3.2/§9): this bundle is NOT what a fresh VPS should `npm install`
+// against. It ships no package-lock.json and omits the `counter-cli`
+// workspace entirely; a fresh `npm install --legacy-peer-deps` run
+// against JUST this pruned tree resolves the hoisted root
+// `@midnight-ntwrk/compact-runtime` to 0.15.0 with no
+// `contract/node_modules` override, reproducing the exact "Version
+// mismatch: compiled code expects 0.16.0, runtime is 0.15.0" crash this
+// script's own history (below) already hit once. Verified fix: run
+// `npm install --legacy-peer-deps` at the FULL `pipeline-audit-contract/`
+// root (package-lock.json + all three workspaces present) on the target
+// host instead -- confirmed this reproduces the correct
+// `contract/node_modules/@midnight-ntwrk/compact-runtime@0.16.0` override
+// and boots api-server for real. `npm ci` does not work either way (no
+// package-lock.json ships in the bundle, and `npm ci` requires one). This
+// bundle's remaining real value is as the secret-free "what's load-bearing"
+// reference DEPLOYMENT-PLAN.md §1 describes, and for same-machine dry runs
+// like §6 below -- not as the thing you copy to a fresh VPS.
 //
 // Found by this script's own first dry run (not guessed): this is an npm
 // workspace, and TWO packages (api-server/, contract/) carry their OWN
