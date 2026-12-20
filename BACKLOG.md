@@ -86,9 +86,11 @@ run `node /home/claudekaren/projects/openAgenticWebChallenge/agentic-web-conform
 against each. Read `agentic-web-conformance/conformance/README.md` first — in particular its own
 safety note: the check calls real agent actions with made-up values, including ones marked
 irreversible, so run it against a freshly-seeded/disposable instance, never anything worth keeping.
-If Chrome/Chromium isn't installed on this machine, the page-check half can't run — check for it
-(`which chromium` / `which google-chrome` / the `CHROME` env var) and fall back to `--files-only`
-for the file-check half rather than failing the whole task; log clearly in NOTES.md which half ran.
+Chromium is installed at `/usr/bin/chromium-browser` (Fedora's native package, confirmed NOT
+snap's — the conformance script's own Chrome auto-detection already checks this exact path, no
+`--chrome` flag needed). If for some reason it's missing when you run this, fall back to
+`--files-only` for the file-check half rather than failing the whole task; log clearly in
+NOTES.md which half ran.
 Fix whatever it reports as a real FAIL (not a WARN/INFO) if the fix is small and obviously correct;
 log anything bigger as a finding rather than guessing a fix under time pressure.
 
