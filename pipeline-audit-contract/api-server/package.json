@@ -10,7 +10,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "@midnight-ntwrk/ledger-v8": "^8.1.1",
     "@midnight-ntwrk/midnight-js": "^4.1.1",
