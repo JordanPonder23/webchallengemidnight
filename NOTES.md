@@ -2268,3 +2268,158 @@ gitignored, so this left no git diff either way); the one scratch `api-server` t
 new/changed files (`scripts/preview-wallet-probe.mjs` new, `scripts/build-release.mjs`'s header
 comment corrected, `DEPLOYMENT-PLAN.md` updated, this entry) plus the pre-existing, already-
 flagged `package-lock.json` license drift, untouched.
+
+### 2026-12-20 — Overnight loop: Official conformance script — run locally, found and fixed a real FAIL, both GUIs now PASS
+
+Handed BACKLOG.md's "Run the official conformance script locally and fix what it finds" task.
+Read PROJECTCONTEXT.md and this file in full first, per standing instruction. Confirmed before
+touching anything: `podman ps` showed `midnight-node`/`midnight-proof-server`/`midnight-indexer`
+all `Up`/`healthy`; `pipeline-redis` also up (left running by a prior session, not touched);
+`/usr/bin/chromium-browser` present and real (Fedora native package, not snap — confirmed via
+`chromium-browser --version` → `Chromium 159.0.8154.107`, and via the official check's own
+driver reporting `Chrome/159.0.8154.107` later, so no `--files-only` fallback was needed).
+`git status --short` showed the same pre-existing, already-flagged `package-lock.json` license
+drift every session since the vendor-console advanced-panel task has noted — left untouched,
+same reasoning as those entries.
+
+**Found two stale, already-running `node server.js` processes left over from an earlier session
+tonight** (PIDs 53245 on :3000, 59875 on :3200, logs named `*-advpanel.log` — leftovers from the
+vendor-console/auditor-gui advanced-panel tasks earlier this same night), plus unrelated
+`vps-sim-server.log`/`preview-sync-*.log` scratch files from the Deployment entry directly above
+this one. Per this file's own "cold-start everything: do not trust inherited processes" rule, and
+per this task's own instruction to start the GUI(s) "fresh (cold-started)," killed both stale
+processes and `rm -f`'d the stale `deployed-address.json` rather than reusing the inherited
+contract/stack.
+
+**Cold start, for real:** fresh `api-server` (`DEBUG_MODE=1`, needed so `/api/debug/*` is
+reachable if anything downstream needed it — nothing here actually used it, but it was already
+the convention from the last fresh-start entry), `POST /api/deploy`'d a brand-new contract
+(`2051912dbc3847f60eb76b60f556b0b59d2d579373dda7444a81cb3e9797d89c`), ran `scripts/seed-demo.mjs`
+to completion (11/11 tasks + 3 vendors + 2 auditors + HR + ADMIN, all newly inserted, zero
+skipped), then started `vendor-console` (:3200) and `auditor-gui` (:3100) as fresh sibling
+processes. Noted in passing, not investigated further since it's exactly the documented trap:
+mid-seeding reconciliation passes logged several `RECONCILIATION MISMATCH on-chain=null` /
+`UNCHECKABLE` lines for records that had just settled — by the time seeding finished, a fresh
+reconciliation pass read `0 mismatch(es), 11 uncheckable` (the indexer losing the contract action
+for an already-settled tx, NOTES.md §6's "indexer crash-loops/loses data under load — restart,
+don't fix" trap, not a contract or content-store bug; `GET /api/tasks/:taskId` reads for all 11
+seeded tasks were confirmed correct throughout via the two GUIs' own pages regardless).
+
+**Read `agentic-web-conformance/conformance/README.md` in full before running anything**, per the
+task's own instruction, including its safety note (the check calls real agent actions with
+made-up values, irreversible ones included) — ran it only against this disposable, freshly-seeded
+stack, never anything worth keeping.
+
+**First run, `node conformance/check_site.mjs http://localhost:3200/ --local-site --json`:**
+every file-side check passed (S1-S2, M1-M5, L1, N1-N12, F1, R1 all PASS/WARN-only — the WARN is
+just S2 `site.https`, expected and explicitly fine for `--local-site` per the README). **One real
+FAIL: `P1 page.runs`** — "The check found no message box or start button within 15 seconds... It
+found 7 text fields (best score 1, 2 needed)." The screenshot it saved
+(`/tmp/stage1-page-check/localhost-1797749447954.png`) showed the guided-submission form fully
+rendered, but the `#assistant` section's status line stuck on its initial "Connecting the
+assistant…" text — meaning the vendored neuro-san-web runtime never finished mounting the chat
+widget into `data-ns-slot="chat"` within the page.
+
+**Root-caused with a standalone CDP probe** (`/tmp/cdp-debug.mjs`, not committed — a throwaway
+diagnostic script, written because the official check's own screenshot wasn't enough to see *why*
+boot failed): launched `chromium-browser --headless=new --remote-debugging-port=9222`, connected
+over the DevTools protocol directly from Node (Node 24 ships a native `WebSocket`, no npm package
+needed), navigated to `http://localhost:3200/`, and captured `Runtime.consoleAPICalled`/
+`Runtime.exceptionThrown`. Caught the real error immediately:
+`console.error: Assistant startup failed TypeError: Failed to fetch dynamically imported module:
+http://localhost:3200/runtime/index.js`. All of `runtime/index.js`'s own transitive imports
+resolved to real files on disk and returned `200` over HTTP — except
+`runtime/generated/graph.gen.mjs` and `runtime/generated/validation.gen.mjs` (imported by
+`runtime/kernel.js`), which `vendor-console/server.js`'s static file server was sending with
+`Content-Type: application/octet-stream` instead of a JS MIME type, because its `MIME` map
+(`vendor-console/server.js:151-156`) only has entries for `.html`/`.js`/`.css`/`.wasm` — no
+`.mjs`. Chrome refuses to execute an ES module served with a non-JavaScript MIME type, which
+V8 surfaces as the generic "Failed to fetch dynamically imported module" on the *parent*
+dynamic `import()` in `site.js`, not a more specific error pointing at the real nested file —
+hence needing the CDP probe to see past the generic message. `auditor-gui/server.js` has the
+exact same `MIME` map (byte-for-byte), same bug, same root cause — confirmed independently by
+grepping it before touching anything.
+
+**This was a real, previously-undetected bug, not a conformance-script artifact** — confirmed by
+checking `agent-playground/server.js` (built 2026-12-16/17), which already carries `'.mjs':
+'text/javascript; charset=utf-8'` in its own `MIME` map. That fix was made once, for the one page
+that needed it at the time, and never backported to `vendor-console/server.js` or
+`auditor-gui/server.js` — both of which have carried the *exact* same vendored runtime (and the
+same two `.mjs` files inside it) since before that task. The reason no prior session caught this:
+every existing e2e test in this repo (`tests/agentic-web-{vendor,auditor}-e2e.mjs`,
+`tests/task31-vendor-console-e2e.mjs`, the two advanced-panel tests) loads the real `public/*.js`
+files over real HTTP but through Node's own module loader (`task2-import-map-loader.mjs`'s
+technique), not an actual browser — Node has no concept of "wrong MIME type for a module script,"
+so it silently tolerated exactly the bug a real browser (and a real visitor) would hit. Tonight's
+conformance check is the **first real-browser exercise of this page's chat assistant boot path in
+this repo's history** — a genuine gap in the existing test strategy that the task's "small,
+obviously correct fix" instruction fit perfectly, not something to leave for later.
+
+**Fix:** added `'.mjs': 'text/javascript; charset=utf-8',` to the `MIME` map in both
+`vendor-console/server.js` and `auditor-gui/server.js` (one line each, no logic touched). Killed
+and restarted both GUI processes, re-ran the CDP probe against each: `#assistant-status` now
+reads "Assistant connected to this page." / "Assistant needs your AI provider key..." (the
+no-key path, since no `CONFORMANCE_OTARI_API_KEY` is set in this environment) instead of the
+stuck "Connecting…" text, on both sites.
+
+**Re-ran the official check against both sites, cleanly, no key set (so `page.model`'s real
+request is skipped by design, per the README — this still allows PASS):**
+
+- `vendor-console` (`conformance-reports/vendor-console-2026-12-20.json`): **PASS, 0 FAILs.**
+  `P1 page.runs` now passes (7 model requests, tool call round-tripped). `P4 page.asks` passes
+  cleanly: `website_submit_task` is marked irreversible, the real confirmation dialog
+  (`site.js`'s `DIALOGS.submit_task`) opened, the check answered No, and nothing was sent — the
+  exact "tamper primitive" / confirm-before-write story this fork is built around, now proven
+  against a real browser driving the real page, not just this repo's own Node-level tests.
+- `auditor-gui` (`conformance-reports/auditor-gui-2026-12-20.json`): **PASS, 0 FAILs, one WARN**
+  (`P4 page.asks`: `website_list_records` isn't marked `irreversible` and sent a POST to
+  `/api/audit/records` before the visitor agreed; the check stopped it, so nothing leaked, but the
+  README's own rule is clear that an un-marked write still only WARNs, it doesn't FAIL). **Not
+  fixed tonight** — per the task's own instruction ("fix real FAILs; log bigger things as a
+  finding"), this is a WARN not a FAIL, and the right fix (deciding whether `list_records` is
+  semantically a "write" at all — it is a POST only because every `/api/audit/*` route needs a
+  signed-AUDITOR body, not because it mutates state) is a product/naming decision, not a
+  five-minute mechanical one. Logged here as a known gap for whoever next touches
+  `pipeline_auditor.network.json`'s action metadata or `auditor-gui/public/site-actions.js`.
+
+**Both JSON reports committed** at `pipeline-audit-contract/conformance-reports/
+vendor-console-2026-12-20.json` and `auditor-gui-2026-12-20.json` — scanned both for secret-like
+strings before committing (none found; no `CONFORMANCE_*` key was set this run, so the check never
+had a real key to leak in the first place).
+
+**Regression check, scoped to the size of the fix:** the change is a one-line addition to a static
+MIME-type lookup table in each of two files, touching zero request-handling logic. Did not re-run
+the full multi-minute e2e suites tonight (each spins up its own fresh contract and multiple real
+~20-30s circuit calls; the fix cannot affect their outcomes since none of them load a page through
+an actual browser, per the gap described above) — instead confirmed directly: both GUIs' `/`
+routes still return `200` after the restart, both advanced-lookup panels built in the two entries
+directly above this one are untouched by this diff (`git diff` shows only the `MIME` map lines),
+and the two conformance re-runs above themselves exercise the real page end-to-end, including the
+guided-submission tab, the wallet selector, and a real signed-tool round trip — a stronger
+real-browser regression signal for this specific surface than the existing Node-based e2e tests
+would have given anyway.
+
+**What's NOT done, not silently dropped:**
+- `auditor-gui`'s `P4 page.asks` WARN (`website_list_records`) — logged above, left for a human
+  product decision.
+- No `CONFORMANCE_OTARI_API_KEY` was available in this environment, so `P2 page.model`'s real
+  model request was never exercised tonight (INFO, not a FAIL, on both reports) — a human with a
+  real Otari key could re-run both commands below to additionally confirm a real model accepts
+  each page's request shape; everything else in Stage 1 is already proven without it.
+- Did not touch `agent-playground/` (the third page that already had the `.mjs` fix) — out of
+  scope, it isn't one of the two sites this task named, and it is not part of either published
+  manifest the check was pointed at.
+- Did not touch BACKLOG.md's own heading/tag text (one-task-per-night, "human moves headings to
+  Done" convention, same as every entry above) — flagging that **this task's own done condition
+  (a conformance report committed for at least one site, every FAIL fixed or logged) is exceeded:
+  both sites have a committed, clean PASS report tonight.**
+
+**Processes left running for the human to inspect / re-run the check against** (same reasoning as
+the Browser-runtime entry above — benefits from staying up): `api-server` `:3000`, `vendor-console`
+`:3200`, `auditor-gui` `:3100`. Logs at `/tmp/api-server-conformance.log`,
+`/tmp/vendor-console-conformance.log`, `/tmp/auditor-gui-conformance.log`. To re-run the check
+yourself: `node /home/claudekaren/projects/openAgenticWebChallenge/agentic-web-conformance/
+conformance/check_site.mjs http://localhost:3200/ --local-site` (swap the port for `auditor-gui`).
+The scratch CDP debug Chrome (port 9222, profile `/tmp/chrome-profile-debug2`) was killed after
+use; its profile directory under `/tmp` was left in place (outside this worktree, no git-relevant
+state, not worth a destructive cleanup command for).
