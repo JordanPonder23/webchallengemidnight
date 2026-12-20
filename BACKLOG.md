@@ -28,74 +28,52 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ---
 
-## Task: Vendor-console — bolt an advanced/granular lookup panel onto the existing UI
+## Task: [REQUIRES-GO-AHEAD] Ledger-9 / Preview SDK migration
 
-Add a second, more detailed view to the EXISTING vendor-console UI — not a separate site or a
-second interface. Human decision, 2026-12-19: one page with a bolt-on "advanced" panel beats two
-full interfaces, since a judge who wants to check a specific record can still do it, for a fraction
-of the build cost. The advanced panel lets someone type in a specific task ID (or segment ID, once
-that lookup exists) and see the real on-chain record and status directly, alongside the existing
-friendly guided submission flow — a toggle or tab, not a navigation away from the page. Reuse
-existing data paths (`GET /api/tasks/:taskId`, the content-store reads the page already has access
-to via its server) rather than inventing new API surface unless something is genuinely missing for
-this.
+Deliberately tagged — do NOT dispatch to the unattended overnight loop without an explicit human
+untag. Found 2026-12-19/20 (see NOTES.md same date, "Deployment" entry): the real Midnight Preview
+testnet relaunched on ledger 9 (2026-11-07); this repo is pinned to ledger-8-generation packages
+(`@midnight-ntwrk/wallet-sdk@^1.1.0`, `@midnight-ntwrk/midnight-js@^4.1.1`,
+`@midnight-ntwrk/ledger-v8@^8.1.1`, Compact toolchain `0.31.0`) under the old `@midnight-ntwrk`
+scope. The ledger-9-compatible stack lives under a different, non-hyphenated npm scope entirely
+(`@midnightntwrk/wallet-sdk@2.0.1`, `@midnightntwrk/midnight-js@6.0.0`) — a migration, not a
+version bump. Forcing a recompile with a newer Compact toolchain can change a circuit's verifier
+key for an already-deployed contract (Midnight's own support-matrix docs say so directly), which is
+exactly the kind of signature-scheme-adjacent risk this file's "never reopen the signature scheme"
+rule exists to prevent an unattended session from taking blind. Needs a human to scope: new
+toolchain version, new wallet-sdk/midnight-js majors, almost certainly new local devnet node/
+indexer/proof-server images too (current `midnight-node:0.22.3`/`indexer-standalone:4.0.1` pins
+are the ledger-8 side of this same split). Also note `compact` itself has since moved to 0.37.0
+(0.36.1 was current as of the 2026-12-19/20 session) — re-check the latest before scoping.
 
-Done condition: from the existing vendor-console page, a visitor can switch into the advanced view,
-type in a real task ID, see its real record, and switch back — verified against a real cold-started
-stack with at least one real seeded task, not mocked. Committed.
+Done condition: human untags this heading once scoped, or decides it's out of hackathon scope
+(deadline is 2027-01-11) and moves it to "Parked ideas" instead.
 
-## Task: Auditor-gui — bolt an advanced/granular lookup panel onto the existing UI
+## Task: Auditor-gui — decide whether `website_list_records` should be marked `irreversible`
 
-Mirror the vendor-console task above for the auditor role: add an advanced panel to the existing
-auditor-gui where someone can type in a specific record ID and pull its audit/compare result
-directly, alongside the existing guided audit flow. Same decision, same reasoning as the
-vendor-console task — read that task first, this one should look like its sibling, not a
-reinvention.
+Small, but a product/naming call, not a mechanical fix — found 2026-12-20 by the official
+conformance script (`conformance-reports/auditor-gui-2026-12-20.json`, `P4 page.asks`: WARN, not
+FAIL). `website_list_records` (`auditor-gui/public/site-actions.js` /
+`pipeline_auditor.network.json`) sends a POST to `/api/audit/records` without being marked
+`irreversible`, purely because every `/api/audit/*` route requires a signed-AUDITOR body, not
+because it mutates anything. A human should decide: is a read-only lookup that happens to need a
+POST body "irreversible" in the spec's sense, or should the manifest/action metadata be reworded so
+a WARN like this doesn't recur. Once decided, the actual edit is one JSON/JS field — safe for an
+unattended session to execute once the decision itself is made.
 
-Done condition: same shape as the vendor-console task above, verified against the same real stack.
-Committed.
+Done condition: decision made and applied (metadata edited, or explicitly logged as correct
+as-is), re-verified against a clean conformance run.
 
-## Task: Deployment — verify against the real Preview network, finish a copy-paste VPS runbook
+## Task: Repoint `tests/task2-e2e.mjs`'s own `spawnGuiWithApiBase` at the shared `spawn-gui.mjs` helper
 
-No VPS exists yet (human decision 2026-12-19 — deliberately deferred to a later session). Do NOT
-attempt to provision a server, buy a domain, or do anything needing real-world credentials this
-task doesn't already have — that is explicitly out of scope tonight, not an oversight to fix.
+Low-risk cleanup, flagged 2026-12-20 (auditor-gui advanced-panel entry): `tests/lib/spawn-gui.mjs`
+was widened this session to accept an optional `apiBase` (a second real caller now exists —
+`tests/auditor-gui-advanced-panel-e2e.mjs`), which was the exact condition `task2-e2e.mjs`'s own
+comment named as the trigger to stop maintaining a separate ad hoc copy. Not done yet — repoint it
+and confirm `task2-e2e.mjs` still passes unmodified in behavior.
 
-What IS real, achievable work without a live server: point the already-working local stack at the
-real Midnight **Preview** testnet (`rpc.preview.midnight.network`, `indexer.preview.midnight.network`
-— both confirmed live in DEPLOYMENT-PLAN.md §3.2) instead of local devnet, and run one real
-deploy→submitTask→audit cycle against it — converting "dry-run tested locally" into "verified
-against the actual target network" before a VPS is even in the picture. Also re-read
-DEPLOYMENT-PLAN.md §1-§5 (hosting, Caddy reverse-proxy config, env vars, systemd units) against
-current code and consolidate it into one copy-paste-ready runbook a human can execute on a fresh VPS
-in minutes — don't assume it's still accurate, re-verify each specific (ports, env var names,
-file paths) against the real files, the same discipline every prior entry in this file has used.
-
-Done condition: one real deploy+submitTask+audit cycle completed against Preview (not local
-devnet), exact commands and responses logged in NOTES.md; the consolidated runbook committed.
-
-## Task: Run the official conformance script locally and fix what it finds
-
-A copy of the official `cognizant-ai-labs/agentic-web` repo is already fetched for you at
-`/home/claudekaren/projects/openAgenticWebChallenge/agentic-web-conformance/` (sibling to this
-repo, outside any worktree) — use that path directly. Do NOT attempt `git clone`/`git fetch` to get
-your own copy; both are denied at your tool layer regardless of target, and will simply fail.
-
-Start vendor-console and/or auditor-gui fresh (cold-started, per this file's standing rule), then
-run `node /home/claudekaren/projects/openAgenticWebChallenge/agentic-web-conformance/conformance/check_site.mjs http://localhost:<port>/ --local-site`
-against each. Read `agentic-web-conformance/conformance/README.md` first — in particular its own
-safety note: the check calls real agent actions with made-up values, including ones marked
-irreversible, so run it against a freshly-seeded/disposable instance, never anything worth keeping.
-Chromium is installed at `/usr/bin/chromium-browser` (Fedora's native package, confirmed NOT
-snap's — the conformance script's own Chrome auto-detection already checks this exact path, no
-`--chrome` flag needed). If for some reason it's missing when you run this, fall back to
-`--files-only` for the file-check half rather than failing the whole task; log clearly in
-NOTES.md which half ran.
-Fix whatever it reports as a real FAIL (not a WARN/INFO) if the fix is small and obviously correct;
-log anything bigger as a finding rather than guessing a fix under time pressure.
-
-Done condition: a conformance report (use `--json`) committed for at least one site, either passing
-or with every FAIL explained and either fixed or logged as a known gap in NOTES.md. Committed.
+Done condition: `task2-e2e.mjs` uses the shared helper, its own `spawnGuiWithApiBase` removed,
+full suite still green.
 
 ---
 
@@ -128,6 +106,45 @@ or with every FAIL explained and either fixed or logged as a known gap in NOTES.
 
 ## Done / retired tasks
 
+- **Official conformance script run** — done 2026-12-20, merged into main 2026-12-20. See
+  NOTES.md's same-dated "Official conformance script" entry. Found and fixed a real, previously
+  undetected bug: `vendor-console/server.js` and `auditor-gui/server.js` served `.mjs` files
+  without a JS MIME type, which a real browser silently refuses to execute as an ES module —
+  breaking the in-page chat-assistant boot on both sites. This repo's existing e2e tests never
+  caught it because none of them load a page through an actual browser. Fixed with a one-line MIME
+  map addition in each server; both sites now report **PASS, 0 FAILs** in a committed
+  `conformance-reports/*-2026-12-20.json`. One WARN left open on `auditor-gui`
+  (`website_list_records` not marked `irreversible`) — queued above as its own task, since it's a
+  naming/product decision, not a mechanical fix.
+- **Deployment — verify against real Preview, VPS runbook** — done 2026-12-20, merged into main
+  2026-12-20. See NOTES.md's same-dated "Deployment" entry. Verified the local stack against the
+  real Midnight Preview testnet and found it's currently impossible: Preview moved to ledger 9
+  (relaunched 2026-11-07), this repo is pinned to ledger-8-generation SDKs — root-caused via the
+  midnight MCP server's doc search against Midnight's own published support matrix, not guessed.
+  Migration deliberately deferred — queued above as its own `[REQUIRES-GO-AHEAD]` task, since a
+  forced recompile can change the deployed contract's verifier key. Delivered instead: a
+  consolidated, re-verified copy-paste VPS runbook (`DEPLOYMENT-PLAN.md` §9), including a real
+  correction to prior guidance — a fresh-machine install needs the full source tree + lockfile, not
+  the pruned release bundle, which had never actually been tested against a fresh machine before.
+- **Auditor-gui advanced/granular lookup panel** — done 2026-12-20, merged into main 2026-12-20.
+  See `pipeline-audit-contract/auditor-gui/public/` and NOTES.md's same-dated entry. Added a
+  "Record ID" field that bypasses the existing kind-selector and dispatches through the same
+  comparator the guided flow already uses (no second implementation). New
+  `tests/auditor-gui-advanced-panel-e2e.mjs`: 17/17 passed against a real cold-started stack,
+  including a byte-for-byte check that Advanced and Guided return identical results for the same
+  record. Regression: `task2-e2e.mjs` 11/11, `golden-vectors.mjs` 69/69, both clean. Flagged, not
+  fixed: a pre-existing `package-lock.json` license drift (now fixed separately, see the merge
+  commit) and the `website_list_records` WARN above.
+- **Vendor-console advanced/granular lookup panel** — done 2026-12-19/20, merged into main
+  2026-12-20. See `pipeline-audit-contract/vendor-console/public/` and NOTES.md's same-dated
+  entry. Added a bolt-on "Advanced" tab (task-ID and segment-ID lookup) alongside the existing
+  guided submission flow, reusing existing proxy routes. New
+  `tests/vendor-console-advanced-panel-e2e.mjs`: 20/20 passed against a real cold-started stack;
+  regression on `task31-vendor-console-e2e.mjs`: 19/19 clean. Found and fixed a silent infra gap
+  along the way: the shared Redis cache container wasn't running, which degraded the new
+  segment-lookup feature to a silent empty list (no exception) rather than an error — flagged for
+  the next session's own infra checklist, not something this task's own done condition required
+  fixing beyond restarting it.
 - **Browser runtime (agent playground)** — done 2026-12-16/17, merged into main 2026-12-19. See
   `pipeline-audit-contract/agent-playground/` (`README.md` for design/scope) and NOTES.md's
   2026-12-16/17 entry for the full writeup. Wraps `identity-adapter/` into an in-page runtime for
