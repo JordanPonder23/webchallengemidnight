@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pipeline Audit — Agent Playground</title>
+<link rel="stylesheet" href="/style.css">
+<!--
+  Same import map shape as vendor-console/auditor-gui's own index.html.
+  playground.js itself does NOT need this (it loads identity-adapter/
+  browser.mjs, which uses relative imports only -- see that file's
+  header) -- this map exists only for the optional BYOK settings widget
+  below, which is part of vendor-console's vendored runtime/ and resolves
+  its own @midnight-ntwrk/compact-runtime bare specifier the normal way.
+-->
+<script type="importmap">
+{
+  "imports": {
+    "@midnight-ntwrk/onchain-runtime-v3": "/vendor/onchain-runtime-v3/browser-loader.js",
+    "@midnight-ntwrk/compact-runtime": "/vendor/compact-runtime/index.js",
+    "object-inspect": "/vendor/object-inspect/index.js"
+  }
+}
+</script>
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header>
+  <h1>Pipeline Audit — Agent Playground</h1>
+  <p class="subtitle">
+    BACKLOG.md's "Browser runtime" task. This page does not publish its own
+    agent network -- it is the cross-network runtime harness for the two
+    REAL published ones, <code>pipeline_vendor_assistant</code>
+    (<a href="http://localhost:3200/agent-manifest.json">vendor-console</a>)
+    and <code>pipeline_auditor_assistant</code>
+    (<a href="http://localhost:3100/agent-manifest.json">auditor-gui</a>),
+    instantiated here through <code>identity-adapter/</code> instead of a
+    human-driven form.
+  </p>
+  <p class="subtitle">
+    Every capability below is proven against the exact HTTP route
+    <code>agent-network-descriptor/capabilities.config.mjs</code> declares
+    for it (fetched live from <code>/agent-capabilities.json</code>, never
+    hand-duplicated on this page) -- pick an agent, generate or onboard its
+    identity, invoke a capability, and watch the real digest/signature/
+    settlement outcome below. All signing happens in this tab;
+    <code>playground.js</code>'s header explains exactly which existing
+    signing module it wraps.
+  </p>
+  <div id="contract-status-banner" class="status-banner status-banner-pending">Checking chain connection…</div>
+</header>
+
+<main>
+  <section id="identity-section">
+    <h2>1. Agent identity</h2>
+    <p class="hint">
+      Pick which published network this agent acts as, then either generate
+      a brand-new keypair (CSPRNG, entirely client-side) or derive one from
+      a seed (useful to resume a previously-onboarded agent across page
+      reloads -- same seed, same keypair, every time).
+    </p>
+    <label>Act as
+      <select id="agent-network-select">
+        <option value="vendor">Vendor Agent (pipeline_vendor_assistant)</option>
+        <option value="auditor">Auditor Agent (pipeline_auditor_assistant)</option>
+      </select>
+    </label>
+    <label>Seed (optional — leave blank for a fresh random identity) <input id="agent-seed" placeholder="e.g. my-demo-agent-1"></label>
+    <button id="generate-agent-btn">Generate / derive agent identity</button>
+    <div id="agent-identity-result" class="result"></div>
+  </section>
+
+  <section id="onboard-section">
+    <h2>2. Onboard this agent on-chain</h2>
+    <p class="hint">
+      <code>submitTask</code>/<code>compare_record</code> both require a
+      real on-chain role grant -- the exact same maker-checker flow a human
+      employee goes through: HR <code>proposeOnboard</code>s this agent's
+      public key, ADMIN <code>approvePendingOnboard</code>s it. Requires
+      <code>wallets/admin.env</code> and <code>wallets/hr.env</code> to
+      already exist on the target api-server (run
+      <code>scripts/seed-demo.mjs</code> once if this fails with "no wallet
+      seed found").
+    </p>
+    <button id="onboard-agent-btn">Onboard as CONTRACTOR (Vendor) / AUDITOR (Auditor)</button>
+    <div id="onboard-result" class="result"></div>
+  </section>
+
+  <section id="invoke-section">
+    <h2>3. Invoke a capability</h2>
+    <p class="hint">
+      Capability list and the exact arguments each one expects come
+      straight from <code>agent-capabilities.json</code> below the form —
+      same declarative source both published networks' own
+      <code>site-actions.js</code> tools use, so this panel can never
+      silently drift from what either chat assistant actually offers.
+    </p>
+    <label>Capability <select id="capability-select"></select></label>
+    <div id="capability-description" class="hint"></div>
+    <textarea id="capability-args" rows="6" placeholder='{"taskId": "playground-task-1", "segmentId": "PL-DEMO", "status": "COMPLETED", "reportHash": "demo-hash", "measurements": "looks fine", "timestamp": 1234567890}'></textarea>
+    <button id="invoke-btn">Invoke</button>
+    <div id="invoke-result" class="result"></div>
+  </section>
+
+  <section id="llm-section">
+    <h2>4. Optional — AI model / BYOK key</h2>
+    <p class="hint">
+      Keys stay in this browser tab, saved to <code>localStorage</code> only
+      — never sent to this page's own server, never bundled into a
+      capability call above (see <code>runtime/byok.js</code>, vendored
+      unchanged from the two chat-assistant GUIs). Chatting with either
+      network's own front-man assistant (which reads this same profile) is
+      still done on that network's own site —
+      <a href="http://localhost:3200/#assistant">vendor-console</a> /
+      <a href="http://localhost:3100/#assistant">auditor-gui</a> — this
+      panel exists so one BYOK profile can be set up once and reused
+      everywhere, per CHALLENGE-REQS.md item 4.
+    </p>
+    <label>Router <input id="byok-router" placeholder="e.g. openai, anthropic, openrouter"></label>
+    <label>Model <input id="byok-model" placeholder="e.g. gpt-4o-mini"></label>
+    <label>API key <input id="byok-key" type="password" placeholder="sk-..."></label>
+    <button id="byok-save-btn">Save (this browser only)</button>
+    <button id="byok-clear-btn">Clear</button>
+    <div id="byok-result" class="result"></div>
+  </section>
+</main>
+
+</body>
+</html>
