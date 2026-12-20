@@ -298,4 +298,20 @@ export const VendorPage = {
         }
         return { ok: true, taskId, pending: res.body.pending === true, record: res.body };
     },
+
+    /**
+     * Advanced-panel segment lookup: every task currently known to belong to
+     * segmentId, via the same derived-view route (Task 19's GET
+     * /api/segments/:segmentId/tasks) api-server already exposed -- this page
+     * just never proxied/called it until now. Not a whitelist check (same
+     * "segmentId has no on-chain existence" reasoning as segmentIds above) --
+     * an unknown/never-used segmentId just comes back with an empty list.
+     */
+    async lookupSegment({ segmentId }) {
+        const res = await getJson(apiUrl(`/api/segments/${encodeURIComponent(segmentId)}/tasks`));
+        if (!res.ok) {
+            return { ok: false, reason: humanizeError(res.status, res.body) };
+        }
+        return { ok: true, segmentId, tasks: res.body.tasks ?? [] };
+    },
 };

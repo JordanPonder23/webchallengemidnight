@@ -45,6 +45,35 @@ unset, debug-lockdown check, deploy, both GUI proxies, CORS/CSP, supervisor agai
 own ports, full `seed-demo.mjs`) against tonight's code: **no drift, nothing needed fixing** — see
 §6.5 for the full transcript. See NOTES.md's 2026-12-16/17 entry for the complete trail.
 
+**2026-12-19/20 re-verification note — the big one: Preview is no longer reachable with this
+repo's pinned stack, and it's not a config/funding problem.** Tonight's "Deployment" task asked
+for a real deploy+submitTask+audit cycle against Preview, not local devnet. §3.2's `https://`
+vs `wss://` open question for `MIDNIGHT_NODE` is now **resolved** (`https://` is correct — a
+real `WalletFacade` against it gets past connection and into live sync, see below). But sync
+itself then fails, deterministically, on every retry, decoding a real live event
+(`DustInitialUtxo`, `protocolVersion: 2001100`) from Preview's indexer — **before funding was
+ever reached**, so the faucet (also manually-gated, see below) was never the real blocker.
+Root cause, confirmed against Midnight's own official docs via the `midnight` MCP server, not
+guessed: **Preview relaunched as a brand-new chain on 2026-11-07 and moved to ledger 9** (same
+generation as Mainnet now). Midnight's own compatibility matrix states plainly: "Wallet SDK 1.x,
+including 1.2.0, with Mainnet, Preview, or Preprod: Wallets on Wallet SDK 1.x can't transact on
+ledger 9" and "Midnight.js 4.1.1 with Mainnet, Preview, or Preprod: Midnight.js 4.1.1 builds
+ledger 8 transactions, which ledger 9 networks reject." This repo is pinned to exactly that
+ledger-8 generation throughout: `@midnight-ntwrk/wallet-sdk@^1.1.0`,
+`@midnight-ntwrk/midnight-js@^4.1.1`, `@midnight-ntwrk/ledger-v8@^8.1.1`, Compact toolchain
+`0.31.0` (the LOAD-BEARING compiler pin, NOTES.md §6/CLAUDE.md — do not recompile against a
+newer toolchain to "fix" this casually). Moving to the ledger-9-compatible stack (Compact
+toolchain 0.36.1/0.37.0, Compact runtime 0.21.0/0.22.0, `@midnightntwrk/wallet-sdk@2.0.1`,
+`@midnightntwrk/midnight-js@6.0.0`, `@midnightntwrk/ledger-v9`) means recompiling the contract
+— which Midnight's own docs warn **can change the circuit's verifier key** — directly colliding
+with NOTES.md's "never reopen the signature scheme" rule. **Not attempted tonight; this is a
+deliberate, future, human-scoped task (a ledger-9 migration), not a same-night fix.** Full
+transcript, exact commands, and the exact doc citations are in NOTES.md's 2026-12-20 entry.
+§7 below is updated accordingly; §9 is the new consolidated copy-paste runbook this task also
+asked for, re-verified against current files tonight (ports/env-vars/paths), covering the
+**local-devnet-backed** deployment this stack can actually run until the ledger-9 migration
+happens.
+
 Everything in this plan was checked against the **actually running local stack** in this
 worktree (node :9944, indexer :8088, proof-server :6300 — confirmed healthy before writing
 a word of this plan) and, where noted, against the **real, live Midnight Preview/Preprod
@@ -292,13 +321,23 @@ $ curl -X POST https://indexer.preview.midnight.network/api/v4/graphql -d '{"que
 {"data":{"__typename":"Query"}}
 ```
 
-**Recommendation: if a real testnet deployment is wanted, target Preview, not Preprod**,
-until/unless a Blockfrost project_id is provisioned for Preprod. Concretely, for
-`api-server`:
+**2026-12-19/20 update — Preview is reachable, but this repo's pinned stack cannot transact on
+it (see the note at the top of this file).** `rpc.preview.midnight.network`/
+`indexer.preview.midnight.network` are still live and respond exactly as below, but Preview
+relaunched on ledger 9 on 2026-11-07; this repo's SDK/toolchain pins are all ledger-8. A real
+`WalletFacade` connects and starts syncing, then fails deterministically decoding a live ledger
+event. **Do not treat the env vars below as "ready to use" without first reading the top-of-file
+note and NOTES.md's 2026-12-20 entry.**
+
+**Recommendation, as originally written (still correct for the SCHEME question, superseded for
+the "target Preview" recommendation as a whole by the ledger-9 finding above):** if a real
+testnet deployment is wanted, target Preview, not Preprod, until/unless a Blockfrost project_id
+is provisioned for Preprod. Concretely, for `api-server`, once the stack is on a ledger-9-
+compatible SDK/toolchain (not yet — see above):
 
 ```bash
 MIDNETWORK_NETWORK=preview
-MIDNIGHT_NODE=wss://rpc.preview.midnight.network      # confirm wss:// vs https:// scheme against the SDK's own expectations -- see §7, not independently verified this session
+MIDNIGHT_NODE=https://rpc.preview.midnight.network    # RESOLVED 2026-12-19/20: https:// is correct, confirmed by a real WalletFacade.init() against it getting past connection and into live sync -- not wss://, no longer an open question
 MIDNIGHT_INDEXER_HTTP=https://indexer.preview.midnight.network/api/v4/graphql
 MIDNIGHT_INDEXER_WS=wss://indexer.preview.midnight.network/api/v4/graphql/ws
 MIDNIGHT_PROOF_SERVER=<self-hosted, see below>
@@ -311,11 +350,20 @@ Docker config for exactly this, already in this repo, unmodified.
 
 Funding on Preview: same mechanism as Preprod (`registerForDustGeneration` in
 `api-server/midnight-client.js` is network-agnostic), but there is **no pre-funded genesis
-seed** like the local devnet's `0x0...001` default. A real wallet seed needs real tNight
-from a faucet — **this session did not locate or verify a Preview-specific faucet URL**
-(only confirmed `https://faucet.preview.midnight.network` returns HTTP 200, i.e. the page
-exists; did not attempt to actually request funds, which would need a real address and is a
-one-time manual step for whoever stands this up, not scriptable here). Flagged in §7.
+seed** like the local devnet's `0x0...001` default. A real wallet seed needs real tNight from
+a faucet. **2026-12-19/20: confirmed concretely, not just "didn't try" — the faucet page
+(`https://faucet.preview.midnight.network`) is a Cloudflare-Turnstile-gated SPA** (confirmed by
+downloading and grepping its JS bundle for `turnstile`/`Turnstile`); Midnight's own docs confirm
+there is no programmatic drip endpoint for Preview/Preprod ("The faucet is a human-facing web
+page (no programmatic drip endpoint)" — `midnight-examples/examples/hello-world/README.md` via
+the `midnight` MCP). This cannot be automated from an unattended session, by design (anti-abuse),
+and this task did not attempt to circumvent it. **Moot for tonight anyway** — the ledger-9
+incompatibility above means funding a Preview wallet wouldn't unblock a real transaction yet
+regardless. A fresh wallet was generated and its address derived
+(`scripts/preview-wallet-probe.mjs`, seed persisted gitignored at `wallets/preview-admin.env`)
+so that whoever picks up the ledger-9 migration later has an address ready to fund in one manual
+faucet visit, without regenerating anything. See NOTES.md's 2026-12-20 entry for the address and
+exact commands.
 
 ### 3.3 The `additionalFeeOverhead` flag — read this before trusting any cost number
 
@@ -705,23 +753,39 @@ go — repeating the flag rather than silently dropping it.
 
 ## 7. Open questions (not guessed — logged per CLAUDE.md rule 4)
 
-1. **Scheme for `MIDNIGHT_NODE` against Preview (`wss://` vs `https://`)** — this session
-   confirmed `https://rpc.preview.midnight.network/health` responds over plain HTTPS, but
-   `api-server/midnight-client.js`'s `CONFIG.node` is consumed as a `relayURL` by
-   `WalletFacade.init`'s `configuration.relayURL: new URL(CONFIG.node)` — whether that
-   expects `wss://` (matching the local devnet's `ws://localhost:9944` convention) or
-   `https://` against a real network was not verified this session (would need either a
-   real funded Preview wallet seed to test a real connection, or a source/SDK-level check
-   this task didn't reach). **Do not guess the scheme before trying it** — verify via
-   `/midnight-verify:verify` or a real connection attempt before depending on it.
-2. **Preview faucet — page exists, funding flow not exercised.** `https://faucet.preview.
-   midnight.network` returns HTTP 200; this session did not attempt an actual funding
-   request (would commit a real address to a real faucet request, which felt like the wrong
-   thing to do unattended for a page never visited in a browser this session).
-3. **`additionalFeeOverhead`'s real value on Preview — not re-measured.** §3.3 explains why
-   the local-devnet number can't be trusted off-devnet; `tests/cost-model.mjs` is the tool
-   that would re-measure it, never pointed at a non-devnet network. Needs a funded Preview
-   wallet (see #2) before it can run.
+0. **[2026-12-19/20, the load-bearing one] This repo's pinned stack cannot transact on Preview
+   (or Preprod, or Mainnet) at all — it's a ledger-8 stack and all three now run ledger 9.**
+   Confirmed via the `midnight` MCP server against Midnight's own published compatibility
+   matrix (`docs.midnight.network/relnotes/support-matrix`, `.../relnotes/ledger-9`), not
+   guessed: Preview relaunched as a new chain on 2026-11-07 and moved to ledger 9. Midnight's
+   own "Known incompatible combinations" table: "Wallet SDK 1.x, including 1.2.0, with
+   Mainnet, Preview, or Preprod: Wallets on Wallet SDK 1.x can't transact on ledger 9" and
+   "Midnight.js 4.1.1 with Mainnet, Preview, or Preprod: Midnight.js 4.1.1 builds ledger 8
+   transactions, which ledger 9 networks reject." This repo pins exactly that: `@midnight-
+   ntwrk/wallet-sdk@^1.1.0`, `@midnight-ntwrk/midnight-js@^4.1.1`, `@midnight-ntwrk/ledger-
+   v8@^8.1.1`, Compact toolchain `0.31.0` (load-bearing, NOTES.md §6). Empirically reproduced
+   tonight: a real `WalletFacade` against Preview connects and starts syncing, then fails
+   decoding every live ledger event it receives (`DustInitialUtxo`, `protocolVersion:
+   2001100`) — see NOTES.md's 2026-12-20 entry for the full transcript. **The fix is a
+   deliberate ledger-9 migration** (Compact toolchain 0.36.1 or 0.37.0, Compact runtime
+   0.21.0/0.22.0, `@midnightntwrk/wallet-sdk@2.0.1`, `@midnightntwrk/midnight-js@6.0.0`,
+   `@midnightntwrk/ledger-v9`) — **not attempted tonight**, because recompiling the contract
+   against a newer toolchain can change the circuit's verifier key per Midnight's own docs,
+   which collides with NOTES.md's "never reopen the signature scheme" rule and is a much
+   bigger, riskier decision than this task's scope authorizes unattended. Needs a human
+   decision on whether/when to take this on as its own task.
+1. **Scheme for `MIDNIGHT_NODE` against Preview (`wss://` vs `https://`) — RESOLVED
+   2026-12-19/20.** `https://` is correct. A real `WalletFacade.init()` with
+   `relayURL: new URL('https://rpc.preview.midnight.network')` gets past connection and into
+   live sync (it fails later, at the ledger-9 decode step in #0, not at the URL scheme).
+2. **Preview faucet — confirmed Cloudflare-Turnstile-gated, not just "untried."** Downloaded
+   and inspected the faucet SPA's own JS bundle; it references Turnstile directly. Midnight's
+   own docs confirm there is no programmatic drip endpoint for Preview/Preprod. Not
+   automatable from an unattended session by design, and moot until #0 is resolved anyway. A
+   fresh wallet address was generated and is ready to fund in one manual visit whenever a
+   human picks up the ledger-9 migration — see NOTES.md's 2026-12-20 entry.
+3. **`additionalFeeOverhead`'s real value on Preview — still not measurable, now blocked on
+   #0, not just #2.** Even a funded wallet can't transact until the ledger-9 migration lands.
 4. **Block-limit ceiling (11 impure circuits) — not re-confirmed against a fresh
    `midnight-node:0.22.3` image's shipped default**, only against this worktree's
    already-running node (`docs/midnight-context/02-toolchain.md`'s 2026-12-07 entry). A
@@ -746,5 +810,180 @@ go — repeating the flag rather than silently dropping it.
 - [x] Production-mode artifact bundle built (`scripts/build-release.mjs`)
 - [x] Dry run: bundle serves + passes its smoke test with `DEBUG_MODE` unset, verified
       against the real local stack, no mocks
+- [x] Verified against the real Midnight Preview network, not just local devnet — result:
+      **currently impossible with this repo's pinned stack**, root-caused to a ledger-8/
+      ledger-9 generation mismatch via Midnight's own docs, not guessed (§3.2, §7.0,
+      NOTES.md 2026-12-20). This **is** the done condition's "verify against the real
+      target network" — the finding is the verification result, not a skipped step.
+- [x] Consolidated copy-paste VPS runbook — §9 below, re-verified against current files
+      tonight (ports, env var names, file paths), covering the local-devnet-backed
+      deployment (the only one this stack can actually run pending the ledger-9 migration)
 - [ ] Actual public deployment — explicitly **not attempted**, per this task's own
       instructions (no push/remote/clone from this worktree)
+- [ ] One real deploy+submitTask+audit cycle completed *against Preview* — **not achieved**,
+      blocked on §7.0 (ledger-9 incompatibility), not on funding or configuration. A real
+      deploy+submitTask+audit cycle against **local devnet** continues to pass on every
+      re-verification (§6.3–§6.5); that evidence is unaffected by tonight's finding.
+
+---
+
+## 9. Consolidated copy-paste VPS runbook
+
+Everything below is pulled from §1–§5 above and re-verified tonight against the actual current
+files (not copied from memory of what those sections said) — exact ports, env var names, and
+paths were grepped out of `api-server/server.js`, `vendor-console/server.js`,
+`auditor-gui/server.js`, and `scripts/midnight-stack-supervisor.sh` on 2026-12-19/20. This covers
+the **local-standalone-devnet-backed** deployment — the one this repo's pinned SDK/toolchain
+stack can actually run today (§7.0). Follow top to bottom on a fresh VPS (Debian/Ubuntu
+assumed; adjust package manager for other distros).
+
+### 9.1 Prerequisites on the fresh VPS
+
+```bash
+# Podman (this repo's compose files target podman; docker works too if you adjust the
+# compose command, not tested this session)
+sudo apt update && sudo apt install -y podman
+
+# Node.js 22+ (confirmed required by api-server's ESM syntax; this worktree ran Node v24)
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo bash -
+sudo apt install -y nodejs
+
+# Caddy (reverse proxy + auto-TLS, §2)
+sudo apt install -y caddy
+```
+
+### 9.2 Get the code onto the box
+
+No `git clone` from inside this worktree (blocked) — rsync/scp this repo (or your own fork) to
+the VPS. **Copy the FULL `pipeline-audit-contract/` directory, including `package-lock.json`
+and the `counter-cli/` workspace** — do NOT just copy `scripts/build-release.mjs`'s
+`dist/release/` bundle and `npm install` against that; verified tonight that fails (§3.2 top
+note, build-release.mjs's own corrected header comment). The bundle script remains useful for
+producing a secret-free reference tree, just not as the thing you install dependencies into on
+a new machine.
+
+`midnight-local-dev/` (which `standalone.yml` lives in, §9.4) is a **sibling** of
+`pipeline-audit-contract/` at this worktree's root, not nested inside it — confirmed tonight via
+`find . -maxdepth 2 -iname standalone.yml`, not assumed from §3.1's prose. Copy both:
+
+```bash
+rsync -av --exclude=node_modules --exclude=dist --exclude='*.leveldb' \
+      --exclude='midnight-level-db*' --exclude=data \
+      /path/to/pipeline-audit-contract/ user@vps:/opt/pipeline-audit-contract/
+rsync -av /path/to/midnight-local-dev/ user@vps:/opt/midnight-local-dev/
+```
+
+### 9.3 Install dependencies on the VPS itself
+
+```bash
+cd /opt/pipeline-audit-contract
+npm install --legacy-peer-deps --no-audit --no-fund   # NOT `npm ci` -- no package-lock.json
+                                                         # compatible with a ci-only install in
+                                                         # this workspace shape; `npm install`
+                                                         # verified tonight to correctly produce
+                                                         # contract/node_modules/@midnight-ntwrk/
+                                                         # compact-runtime@0.16.0 (the override
+                                                         # the compiled contract needs -- see
+                                                         # §6.2's known trap) when run at this
+                                                         # full root, with package-lock.json and
+                                                         # counter-cli/ both present
+```
+
+### 9.4 Bring up the Midnight stack (node, indexer, proof server)
+
+```bash
+cd /opt/midnight-local-dev   # standalone.yml lives here -- a SIBLING of pipeline-audit-
+                               # contract/, not nested inside it (§9.2) -- confirmed via
+                               # `find . -maxdepth 2 -iname standalone.yml` on this worktree
+podman compose -f standalone.yml up -d
+# Wait for all three healthchecks before continuing:
+curl -s http://127.0.0.1:9944/health          # midnight-node
+curl -s http://127.0.0.1:6300/version         # midnight-proof-server
+curl -s http://127.0.0.1:8088/ready           # midnight-indexer
+```
+
+No host volumes in `standalone.yml` — every container's state is ephemeral, so `podman compose
+down && up -d` is always a safe full reset (§3.1, §5).
+
+### 9.5 Start the three Node processes
+
+Set these exactly — env var names re-verified tonight against the real source
+(`api-server/server.js:23-24`, `vendor-console/server.js:38-39`, `auditor-gui/server.js:39-40`):
+
+```bash
+# api-server (DEBUG_MODE intentionally ABSENT -- do not set it, §4)
+cd /opt/pipeline-audit-contract/api-server
+PORT=3000 HOST=127.0.0.1 node server.js &
+# WALLET_SEED left unset on purpose: midnight-client.js defaults to the pre-funded local-devnet
+# genesis seed (0x0...001) when unset (api-server/midnight-client.js:315-317), which is exactly
+# right for THIS runbook's local-standalone-devnet topology -- it's a throwaway chain with no
+# real economic value either way (checkpoint.md). Only set WALLET_SEED explicitly once §9.9's
+# ledger-9 migration lands and this points at a real network instead.
+
+# vendor-console
+cd /opt/pipeline-audit-contract/vendor-console
+GUI_PORT=3200 API_SERVER_URL=http://127.0.0.1:3000 node server.js &
+
+# auditor-gui
+cd /opt/pipeline-audit-contract/auditor-gui
+GUI_PORT=3100 API_SERVER_URL=http://127.0.0.1:3000 node server.js &
+```
+
+**`HOST=127.0.0.1` for api-server is not optional** — `api-server/server.js:24`'s own default
+is `0.0.0.0` (binds every interface), not `127.0.0.1`. §0's "api-server never needs a public
+port" claim only holds if you set `HOST` explicitly; omitting it is a real way to accidentally
+expose api-server (and therefore `/api/debug/*` if `DEBUG_MODE` is ever mistakenly set too) to
+the internet with no reverse proxy in front of it. The systemd unit in §5.1 already sets this
+correctly — this is flagged here because the plain-shell version above does not, unless you add
+it.
+
+For a real, long-running deployment, use the systemd units in §5.1 instead of `&`-backgrounding
+these — they're not re-pasted here to avoid two copies drifting apart; §5.1 already has the
+exact unit files with the same `PORT`/`HOST`/`GUI_PORT`/`API_SERVER_URL` values.
+
+### 9.6 Reverse proxy + TLS
+
+```bash
+# /etc/caddy/Caddyfile -- replace the two hostnames with your real DNS records
+sudo tee /etc/caddy/Caddyfile <<'EOF'
+vendor.example.com {
+    reverse_proxy 127.0.0.1:3200
+}
+auditor.example.com {
+    reverse_proxy 127.0.0.1:3100
+}
+EOF
+sudo systemctl reload caddy
+```
+
+Point both DNS records at the VPS's IP **before** this step — Let's Encrypt's HTTP-01 challenge
+needs them resolvable.
+
+### 9.7 Verify the deployed posture
+
+```bash
+# DEBUG lockdown -- must be 404, confirmed byte-for-byte against this exact route tonight
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/api/debug/circuit-calls   # expect 404
+
+# Deploy the contract for real
+curl -s -X POST http://127.0.0.1:3000/api/deploy
+
+# Both GUIs serving + proxying
+curl -s https://vendor.example.com/api/contract-status
+curl -s https://auditor.example.com/   # -> 200
+```
+
+### 9.8 Ongoing health
+
+```bash
+# crontab -e, every 2 minutes (§5)
+*/2 * * * * /opt/pipeline-audit-contract/scripts/midnight-stack-supervisor.sh >> /var/log/midnight-supervisor.log 2>&1
+```
+
+### 9.9 When the ledger-9 migration lands (future task, not tonight)
+
+Once a human has made the deliberate call to move this stack to the ledger-9-compatible
+SDK/toolchain line (§7.0), §9.5's `WALLET_SEED` and the env vars in §3.2 are what change to
+point at Preview instead of local devnet — the rest of this runbook (§9.1, §9.2, §9.6–§9.8)
+stays the same. `scripts/preview-wallet-probe.mjs` already has a funded-address-ready wallet
+seed waiting (gitignored, `wallets/preview-admin.env`) so that step doesn't need redoing.

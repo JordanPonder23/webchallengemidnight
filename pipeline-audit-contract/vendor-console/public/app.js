@@ -172,6 +172,32 @@ loadSegmentSuggestions();
 loadContractStatus();
 document.getElementById('form-timestamp').value = String(Math.floor(Date.now() / 1000));
 
+// ---- View tabs: Guided submission <-> Advanced lookup ----
+//
+// Bolt-on, per BACKLOG.md's advanced-panel task (human decision, 2026-12-19): one
+// page, a toggle between the friendly guided flow and a raw lookup panel -- not a
+// second site/page. Pure show/hide, no routing/history -- both panels' DOM and JS
+// listeners exist the whole time (the advanced tab's watch poller, for instance,
+// keeps running even while hidden, exactly so switching to it after a guided submit
+// shows an already-in-flight PENDING->SETTLED convergence rather than starting over).
+const tabGuided = document.getElementById('tab-guided');
+const tabAdvanced = document.getElementById('tab-advanced');
+const viewGuided = document.getElementById('guided-view');
+const viewAdvanced = document.getElementById('advanced-view');
+
+function showView(which) {
+    const guided = which === 'guided';
+    viewGuided.hidden = !guided;
+    viewAdvanced.hidden = guided;
+    tabGuided.classList.toggle('active', guided);
+    tabAdvanced.classList.toggle('active', !guided);
+    tabGuided.setAttribute('aria-selected', String(guided));
+    tabAdvanced.setAttribute('aria-selected', String(!guided));
+}
+tabGuided.addEventListener('click', () => showView('guided'));
+tabAdvanced.addEventListener('click', () => showView('advanced'));
+showView('guided');
+
 // ---- Submit form: optimistic UI around POST /api/tasks ----
 
 function renderError(el, status, body) {
@@ -358,3 +384,39 @@ document.getElementById('watch-btn').addEventListener('click', () => {
     startWatching(document.getElementById('watch-task-id').value.trim());
 });
 document.getElementById('stop-watch-btn').addEventListener('click', stopWatching);
+
+// ---- Advanced panel: segment lookup via GET /api/segments/:segmentId/tasks ----
+//
+// Goes through page.js's VendorPage.lookupSegment -- same "page and agent call the
+// one real implementation" rule every other action on this page follows -- rather
+// than fetching directly here.
+function renderSegmentLookup(el, result) {
+    if (!result.ok) {
+        el.innerHTML = `<div class="error-banner">⚠️ ${escapeHtml(result.reason)}</div>`;
+        return;
+    }
+    if (!result.tasks.length) {
+        el.innerHTML = `<p class="hint">No tasks found yet for segment "${escapeHtml(result.segmentId)}".</p>`;
+        return;
+    }
+    const rows = result.tasks.map((t) => `
+        <tr>
+            <td>${escapeHtml(t.taskId)}</td>
+            <td><span class="status-pill status-${escapeHtml(t.status ?? '')}">${escapeHtml(t.status ?? t.commitment ? 'on-chain only' : '?')}</span></td>
+            <td class="keyid">${escapeHtml(t.contractorId ? shortHex(t.contractorId) : '—')}</td>
+        </tr>
+    `).join('');
+    el.innerHTML = `
+        <table><thead><tr><th>Task ID</th><th>Status</th><th>Contractor keyId</th></tr></thead><tbody>${rows}</tbody></table>
+        <details class="raw-response"><summary>raw response</summary><pre>${escapeHtml(JSON.stringify(result.tasks, null, 2))}</pre></details>
+    `;
+}
+
+document.getElementById('segment-lookup-btn').addEventListener('click', async () => {
+    const el = document.getElementById('segment-lookup-result');
+    const segmentId = document.getElementById('segment-lookup-id').value.trim();
+    if (!segmentId) { el.textContent = 'Segment ID is required.'; return; }
+    el.textContent = 'Looking up…';
+    const result = await VendorPage.lookupSegment({ segmentId });
+    renderSegmentLookup(el, result);
+});

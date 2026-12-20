@@ -75,6 +75,27 @@ tr.use-task-row:hover { background: #f0f6ff; }
 .status-banner-connected { background: #d4f4dd; color: #146c2e; }
 .status-banner-disconnected { background: #fbdada; color: #8a1313; }
 
+.view-tabs {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+.view-tab {
+    margin: 0;
+    padding: 0.5rem 1rem;
+    border: 1px solid #ccc;
+    border-radius: 6px 6px 0 0;
+    background: #f0f0f0;
+    color: #444;
+    font-weight: 600;
+}
+.view-tab.active {
+    background: #fff;
+    border-bottom-color: #fff;
+    color: #146c2e;
+}
+.tab-hint { margin-top: 0; margin-bottom: 1.25rem; }
+
 select {
     width: 100%;
     box-sizing: border-box;

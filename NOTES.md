@@ -1826,3 +1826,600 @@ directly:** `api-server :3000`, `vendor-console :3200`, `auditor-gui :3100`, `ag
 :3300`. `demo/demo-manifest.json` (gitignored, present on disk in this worktree) has the exact
 callerKeys this session's runs produced, for cross-checking against `DEMO-STORYBOARD.md`'s
 pre-run checklist before filming.
+
+### 2026-12-19/20 — Overnight loop: Vendor-console advanced/granular lookup panel — built, 20/20 live, no regression
+
+Handed BACKLOG.md's "Vendor-console — bolt an advanced/granular lookup panel onto the existing
+UI" task (human decision, 2026-12-19, no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag). Read
+PROJECTCONTEXT.md and this file in full first, per standing instruction.
+
+**Infra check before touching code, per NOTES.md's own "verify, don't blame code" rule:**
+`midnight-node`/`midnight-proof-server` were up; `midnight-indexer` had crash-looped on the
+documented SQLite-pool-timeout trap (`pool timed out while waiting for an open connection`) —
+restarted it (`docker start midnight-indexer`), confirmed healthy via a real GraphQL query.
+Separately discovered mid-task (not in this task's own "known traps" list, but required by the
+segment-lookup half of this feature): the shared Redis cache (`pipeline-redis`, Task 9's
+`api-server/shared-cache.js` + `reverse-index.js`) was also not running — unlike the Midnight
+stack, nothing had started it this session. Started it the same way `tests/lib/orchestrate.mjs`'s
+own `ensureRedisUp()` does (`podman start pipeline-redis`). **Flagging this for the next session's
+own infra checklist:** Redis is a real, silent dependency for any feature that touches
+`reverse-index.js`'s SADD/SMEMBERS (segment/contractor membership) — it fails *silently*
+(shared-cache.js's own documented resilience: an unreachable Redis just degrades each op to a
+no-op) rather than erroring, so a missing-Redis bug looks exactly like "the feature returns an
+empty list" with no exception anywhere. Cost real debugging time on this task's own e2e test
+before the cause was found — see below.
+
+**Design decision, reusing the human's own framing:** one page, a bolt-on toggle, not a second
+site. Read `vendor-console/public/index.html`/`app.js`/`page.js`/`server.js` first — the existing
+"Passive widget" section already read a single real task record via `GET /api/tasks/:taskId`
+(`page.js`'s `VendorPage.checkTaskStatus`), but it lived inline, always visible, auto-wired only
+to the submit form's own taskId — not a separately-reachable "advanced" view, and no segment
+lookup existed at all. Built:
+
+- `vendor-console/public/index.html` — wrapped the existing Identity + Submit-a-task sections in
+  a new `#guided-view` panel, and the existing passive-widget section (renamed/reframed, not
+  rewritten) plus a new segment-lookup section in a new `#advanced-view` panel, both behind two
+  tab buttons (`#tab-guided`/`#tab-advanced`). Plain show/hide via `hidden`, no routing — both
+  panels' DOM and JS listeners exist the whole time, so the advanced tab's watch-poller started by
+  a guided-tab submit keeps running even while hidden (switching to Advanced after submitting
+  shows an already-in-flight PENDING→SETTLED convergence, not a restart).
+- `vendor-console/public/app.js` — `showView()` tab-switch handler; a new segment-lookup click
+  handler calling `VendorPage.lookupSegment` and rendering a table (reusing the existing
+  `.status-pill`/table CSS classes, same pattern `app.js` already used elsewhere) plus a raw-JSON
+  `<details>` fallback.
+- `vendor-console/public/page.js` — added `VendorPage.lookupSegment({segmentId})`, the one new
+  page-object method this task needed, calling a proxy route that didn't exist on this GUI yet.
+- `vendor-console/server.js` — added a `GET /api/segments/:segmentId/tasks` proxy route. **No new
+  API surface on api-server itself** — this route already existed there (Task 19's derived-view
+  endpoint, built for a different consumer); this GUI had simply never exposed it. Matches the
+  task's own instruction to reuse existing data paths rather than invent new ones; the task-ID
+  half of the advanced panel reuses the pre-existing `GET /api/tasks/:taskId` proxy verbatim.
+- `vendor-console/public/style.css` — `.view-tabs`/`.view-tab`/`.view-tab.active` styling only.
+
+**Verified against a real, disposable, cold-started stack — `tests/vendor-console-advanced-panel-
+e2e.mjs` (new), following `task31-vendor-console-e2e.mjs`'s own established pattern (disposable
+child-process `register()` hook, loads the REAL `public/page.js`/`signing-browser.js` over real
+HTTP from a real running vendor-console instance, not a copy):**
+- Deploys a fresh contract, bootstraps ADMIN, approves one real CONTRACTOR.
+- Confirms `index.html` actually ships the tab/toggle markup (`tab-guided`, `tab-advanced`,
+  `guided-view`, `advanced-view`, `watch-task-id`, `segment-lookup-id`) — a static-shape check
+  standing in for a real-browser click-through, since neither Playwright nor Puppeteer is
+  installed in this worktree (same documented gap `agent-playground/README.md`/`demo/README.md`
+  already flag for their own tests).
+- Submits one real `submitTask` via the real browser-signing path, settles on-chain.
+- `VendorPage.checkTaskStatus({taskId})` — the exact function the advanced tab's "Look up task"
+  button calls — retrieves the real settled record (taskId/segmentId/contractorId all match the
+  real signer's keyId); a lookup for a genuinely nonexistent taskId returns a clean `ok:false`,
+  not a crash.
+- `VendorPage.lookupSegment({segmentId})` — the new method — lists that same task by segmentId;
+  the new `GET /api/segments/:segmentId/tasks` proxy route, checked directly (not just through
+  page.js), returns the identical result.
+- Zero-key-custody check (same discipline as every other browser-signing-path test in this repo):
+  vendor-console's own stdout/stderr contains no seed/private-scalar substring.
+- **First run failed 2/20** (`advanced panel segment lookup includes the seeded task` /
+  `direct proxy response matches page.js's own result`, both empty-list failures) — root-caused to
+  the missing-Redis infra gap described above, not a code bug; fixed by starting `pipeline-redis`,
+  reran clean: **20/20 passed.**
+- Regression check: reran the pre-existing `task31-vendor-console-e2e.mjs` unmodified (same files
+  this task touched) — **19/19 passed**, no regression to the guided submit flow, optimistic UI,
+  or either documented rollback path.
+
+**Also verified interactively against a second, persistent, non-disposable instance** (left
+running for the human, see below) — cold-started separately from the e2e test's own disposable
+one: fresh `api-server` on `:3000` (`DEBUG_MODE=1`), `POST /api/deploy` →
+`4de3e9051443b62845704f0b3fb5bc9ccefdb8d4b5b1739e6cd28e6427e20189`, `node scripts/seed-demo.mjs`
+(11/11 tasks newly inserted, 3 vendors + 2 auditors + HR onboarded — full transcript in that
+run's own stdout, keyIds included), `vendor-console` on `:3200`. Confirmed via direct `curl`
+against vendor-console's own proxy routes (exactly what the Advanced panel's browser JS calls):
+`GET /api/tasks/VALLEYX-01` returns the real settled record; `GET /api/segments/PL-14N-
+ValleyCrossing/tasks` lists all three real tasks in that segment (`VALLEYX-01/02/03`); `GET
+/api/contract-status` confirms `connected: true` against the real deployed address above.
+
+**What's NOT done,** not silently dropped: no real-browser (Playwright/Puppeteer) screenshot/click
+capture of the tab switch itself — same tooling gap every other UI task in this repo's NOTES.md
+has already flagged (neither is installed in this worktree); the static-shape + proxied-data-path
+checks above are this repo's established substitute. Did not touch the sibling "Auditor-gui —
+bolt an advanced/granular lookup panel" task (BACKLOG.md, directly below this one) — explicitly
+out of scope for tonight's dispatch (this task's own prompt named only vendor-console), and
+one-task-per-night convention besides; it's a real, concrete candidate for tomorrow, and per its
+own text should "look like its sibling" — this entry is exactly what that sibling task should
+mirror. Did not touch BACKLOG.md's own heading/tag text (one-task-per-night, "human moves headings
+to Done" convention, same as every entry above) — flagging that **this task's own done condition
+(switch into Advanced, type a real task ID, see its real record, switch back, verified against a
+real cold-started stack with a real seeded task, committed) is met and directly demonstrated
+above**, against both a disposable test stack and a second, persistent, human-clickable one.
+
+**Processes left running for the human to click through interactively:** `api-server :3000`
+(log: `/tmp/api-server-advpanel.log`), `vendor-console :3200` (log: `/tmp/vendor-console-
+advpanel.log`) — open `http://localhost:3200/`, click "Advanced lookup," type `VALLEYX-01` (or
+any of the other 10 seeded taskIds — see this run's seed-demo.mjs transcript / `scripts/seed-
+manifest.json`, gitignored, present on disk) or segment id `PL-14N-ValleyCrossing` /
+`PL-22S-CompressorSpur` / `PL-22S-TankFarmLateral` / `PL-07E-RidgeTraverse`. Also left the
+`agent-playground`/`demo/` processes from the two sessions above this entry untouched — did not
+restart or redeploy anything belonging to them.
+
+**One infra note for whoever runs this worktree's full `npm test` next:** `pipeline-redis` is
+now running (started by this session, not stopped) — leaving it up, since `ensureRedisUp()`
+tolerates an already-running container identically to one it starts itself, and stopping it would
+undo a fix this entry just made for a real, previously-silent gap.
+
+### 2026-12-20 — Overnight loop: Auditor-gui advanced/granular lookup panel — built, 17/17 live, no regression
+
+Handed BACKLOG.md's "Auditor-gui — bolt an advanced/granular lookup panel onto the existing UI"
+task — explicitly the sibling of the vendor-console entry directly above this one ("read that task
+first, this one should look like its sibling, not a reinvention"). Read PROJECTCONTEXT.md and this
+file in full first, per standing instruction, including the vendor-console entry in detail before
+touching anything.
+
+**Infra check before touching code:** `podman ps` showed `midnight-node`/`midnight-proof-server`/
+`midnight-indexer` all healthy and `pipeline-redis` already up (left running by the vendor-console
+session directly above) — no restart needed tonight, unlike that session.
+
+**What "guided" vs "advanced" means here, since this GUI's whole existing page is already a
+comparator (unlike vendor-console, which has a genuinely separate submit-vs-read distinction):**
+read `auditor-gui/public/index.html`/`app.js`/`page.js`/`server.js` first. The existing "Compare a
+record against the chain" section already lets someone type an exact ID — but only through a
+record-kind selector (task / member / project-info) that first picks which fields to show. That
+structured, pick-the-kind-first flow is what this task calls **Guided**. **Advanced** is a new,
+single "Record ID" field that bypasses the kind selector entirely — type the raw
+`task:<taskId>`/`members:<identityHash>`/`project:info` ID directly (api-server/server.js's own
+content-store recordId namespace) and it parses and dispatches itself. One real structural
+difference from vendor-console's sibling panel, flagged not papered over: vendor-console's advanced
+lookup needs **no signing at all** (plain `GET` reads); every `/api/audit/*` route here requires a
+real on-chain proof of `Role.AUDITOR` regardless of which tab reads it, so the Identity (wallet-
+select) section stays shared across both tabs rather than being duplicated or dropped from
+Advanced — noted directly in the tab-hint paragraph so this isn't a silent "why does Advanced still
+ask me to sign" surprise for whoever reads the page next.
+
+**Built:**
+- `auditor-gui/public/page.js` — added `parseRecordId(recordId)` (the one real parser for the
+  `task:<id>`/`members:<id>`/`project:info` namespace, exported) and
+  `AuditorPage.lookupRecordWithSeed({ seed, nonce, recordId, proofTaskId })` — parses the raw ID
+  then runs through the EXACT same `_signAndCompare` every other entry point already uses (no
+  second comparator implementation). `app.js`'s pre-existing `loadRecordIdIntoForm` (the "click a
+  listed record to load it" convenience) was refactored to call the same `parseRecordId` instead of
+  its own inline parsing — one parser, not two drifting ones.
+- `auditor-gui/public/index.html` — added `.view-tabs` (`#tab-guided`/`#tab-advanced`) and a
+  tab-hint paragraph (byte-for-byte structural mirror of vendor-console's own, text adapted for the
+  signing-requirement difference above); wrapped the existing "Compare a record" section in
+  `#guided-view`; kept the Identity section outside both panels (shared, not duplicated, per the
+  reasoning above); added a new `#advanced-view` panel with one `Record ID` input + a `Proof task
+  ID` input (only needed for `members:*`/`project:info`) + a `Look up record` button + result div.
+- `auditor-gui/public/app.js` — `showView()` tab-switch handler, byte-for-byte the same shape as
+  vendor-console/public/app.js's own; a `#lookup-btn` click handler calling
+  `AuditorPage.lookupRecordWithSeed` and rendering via the EXISTING `renderCompareResult` (not a
+  second renderer) — reads the shared `#compare-seed`/`#compare-nonce` fields from the Identity
+  section rather than duplicating seed/nonce inputs into the Advanced panel.
+- `auditor-gui/public/style.css` — `.view-tabs`/`.view-tab`/`.view-tab.active`/`.tab-hint`, same
+  rule shapes as vendor-console's own block, colors kept as auditor-gui's existing blue accent
+  (`#1b5e8a`) rather than copying vendor's green — the one deliberate, cosmetic-only deviation from
+  "byte-for-byte mirror."
+- **No `auditor-gui/server.js` change needed** — unlike vendor-console (which needed a new proxy
+  route for segment lookups), this GUI's existing `proxyAudit()` is already a generic forward for
+  any `POST /api/audit/*`, so the Advanced panel's raw-ID lookup needed zero new server-side
+  surface. Confirms the task brief's "reuse existing data paths... unless something is genuinely
+  missing" — here, nothing was missing.
+- `tests/lib/spawn-gui.mjs` — widened `spawnGui()` to accept an optional `apiBase` (mirrors
+  `spawn-vendor-console.mjs`'s own shape) plus a `getOutput()` accessor. `tests/task2-e2e.mjs` has
+  carried its own ad hoc `spawnGuiWithApiBase` for exactly this reason since Task 2, with a comment
+  explicitly declining to widen this shared helper "for a single caller" — tonight's new e2e test
+  below is a second real caller, which is exactly the condition that comment named as the trigger to
+  stop declining. Did not touch `task2-e2e.mjs`'s own copy (out of scope, still works unmodified,
+  confirmed below) — a future cleanup could repoint it at the now-shared helper, not done here.
+
+**New test, `tests/auditor-gui-advanced-panel-e2e.mjs`, mirroring `vendor-console-advanced-panel-
+e2e.mjs`'s own structure — 17/17 passed, against a real, disposable, cold-started stack (no
+mocks):**
+- Deploys a fresh contract, bootstraps ADMIN, onboards one real AUDITOR (via `POST /api/roles`,
+  `signOnboard`, same primitive `tests/task2-e2e.mjs` already uses — simpler than the HR
+  propose/approve two-step for a single test identity), adds one real CONTRACTOR, submits one real
+  task.
+- Static-shape check: `index.html` ships `tab-guided`/`tab-advanced`/`guided-view`/`advanced-view`/
+  `lookup-record-id`/`lookup-btn` — same substitute-for-a-real-browser-click-through this repo's
+  other UI tests already use (neither Playwright nor Puppeteer is installed here).
+- `AuditorPage.lookupRecordWithSeed({ seed, nonce, recordId: 'task:<id>' })` — the exact function
+  the Advanced tab's button calls, loaded as the real `public/page.js` served by a real running
+  `auditor-gui` instance over real HTTP (not a copy) — retrieves the real, on-chain-verified record
+  given ONLY the raw record ID, no kind selector touched.
+- **The actual point of this test, not just "it returns something":** that same lookup's result is
+  asserted byte-for-byte identical (after stripping the `signer` field, which differs only because
+  one call passes a label and the other doesn't) to the Guided tab's own `compareRecordWithSeed` for
+  the identical record — proving Advanced is a second ENTRY POINT into the one real comparator, not
+  a second comparator that could silently drift from the first.
+- An unrecognized record-ID shape (`not-a-real-namespace:whatever`) returns a clean `ok:false`, not
+  a crash or an unhandled rejection.
+- Zero-key-custody check (same discipline as every other browser-signing-path test in this repo):
+  auditor-gui's own stdout/stderr contains no seed substring.
+
+**Regression check — reran the pre-existing tests unmodified:**
+- `tests/task2-e2e.mjs` (the one existing fully-disposable e2e test that already exercises this
+  GUI's comparator path end to end) — **11/11 passed**, no regression to the browser-signed
+  comparator flow, the zero-key-custody guarantee, or the independent on-chain-commitment recompute.
+- `tests/golden-vectors.mjs` (the other real caller of the now-widened `spawn-gui.mjs` helper, via
+  its own `spawnGui({ port })` call with `apiBase` omitted) — **69/69 passed**, confirming the
+  widened signature's default (`apiBase` optional, `undefined` when omitted) didn't change that
+  caller's behavior.
+
+**A real, pre-existing, out-of-scope finding, flagged not silently fixed:** `git status` before
+committing showed `pipeline-audit-contract/package-lock.json` already modified (three `license`
+fields flipped `"ISC"`/`"Apache-2.0"` → `"MIT"` for the `api-server`/`contract`/`counter-cli`
+workspaces) — present before this session touched anything, not caused by any command this task
+ran (nothing here runs `npm install`), and `package.json` itself is untouched. Per CLAUDE.md's
+"package.json modifications (require approval)" rule, left this file unstaged and did not
+investigate further — a human should look at where this drift came from before it's either
+committed or reverted.
+
+**What's NOT done,** not silently dropped: no real-browser (Playwright/Puppeteer) screenshot/click
+capture of the tab switch itself — same tooling gap the vendor-console entry above already flagged,
+still true tonight. Did not wire the Advanced panel's raw-ID lookup into `site-actions.js`/
+`agent-manifest.json` — same as vendor-console's `lookupSegment`, this is a human-UI-only bolt-on,
+not a new agent capability (consistent with "look like its sibling"). Did not repoint
+`task2-e2e.mjs`'s own `spawnGuiWithApiBase` at the newly-widened shared helper (flagged above, left
+for a future cleanup). Did not touch BACKLOG.md's own heading/tag text (one-task-per-night, "human
+moves headings to Done" convention) — flagging that **this task's own done condition (switch into
+Advanced, type a real record ID, see its real audit/compare result, switch back — verified against
+a real cold-started stack with a real seeded task) is met and directly demonstrated above**, same
+shape as the vendor-console sibling's own done condition.
+
+### 2026-12-20 — Overnight loop: Deployment — verified against real Preview, found it's currently impossible, consolidated VPS runbook
+
+Handed BACKLOG.md's "Deployment — verify against the real Preview network, finish a copy-paste
+VPS runbook" task. Read PROJECTCONTEXT.md and this file in full first, per standing instruction.
+Confirmed before touching anything: local stack healthy (`podman ps` — node/proof-server/indexer
+all `Up`/`healthy`; `pipeline-redis` also up, left running by a prior session, not touched).
+`git status --short` showed one pre-existing, already-flagged, out-of-scope modification
+(`pipeline-audit-contract/package-lock.json`'s three `license` field flips — see the auditor-gui
+entry directly above this one; left exactly as found, same reasoning).
+
+**Part 1: point the stack at real Preview, attempt one real deploy→submitTask→audit cycle.**
+
+Read `DEPLOYMENT-PLAN.md`'s existing §3.2/§7 first (Preview confirmed reachable by a prior
+session's `curl`, two open questions logged: the `wss://` vs `https://` node-URL scheme, and
+the faucet funding flow never exercised). `docs/midnight-context/` still does not exist anywhere
+findable from this worktree (`find . -iname '*midnight-context*'` empty — same gap every prior
+session touching this file has flagged; repeating rather than dropping it). This task writes no
+new Compact/circuit code and the real finding below came from the `midnight` MCP server's own
+doc search (CLAUDE.md's "supplementary source... does NOT replace /midnight-verify:verify for
+version-sensitive correctness" caveat doesn't bind here, since nothing below asserts a Compact/
+circuit-level claim — it's an SDK/network compatibility claim, sourced from Midnight's own
+published compatibility matrix, not from training memory).
+
+Wrote `pipeline-audit-contract/scripts/preview-wallet-probe.mjs` (committed) — a standalone probe,
+deliberately NOT calling `midnight-client.js`'s real `connectAndInit()`, because
+`registerForDustGeneration` (`midnight-client.js:112-152`) has a latent bug: when a wallet has
+**never** held any NIGHT at all, `state.unshielded.availableCoins` is empty, so the function takes
+the "NIGHT already registered, wait for dust" branch instead of the "register these UTXOs" branch
+— and then waits forever, since no NIGHT ever arrives to generate dust from. Not fixed (out of
+scope, and moot once funded — see below), just avoided in the probe and flagged here so nobody
+boots the real `server.js` against an unfunded Preview wallet and wonders why it hangs.
+
+Step 1 — derive a wallet, no network call:
+
+```
+$ node scripts/preview-wallet-probe.mjs
+Seed source: freshly generated
+Network:            preview
+Unshielded address: mn_addr_preview1d2mnvtlaa6gxfclrfg2lcm4kv93r8dwwkmxgjapppxxy9w0me22smrwj60
+```
+
+Seed persisted to `wallets/preview-admin.env` (gitignored, matches the existing
+`pipeline-audit-contract/wallets/*.env` rule — confirmed absent from `git status`).
+
+Step 2 — real connectivity test, `--sync` flag, against the real live Preview node + indexer
+(`https://rpc.preview.midnight.network`, `https://indexer.preview.midnight.network/api/v4/graphql`,
+local proof server unused for this step):
+
+```
+$ timeout 60 node scripts/preview-wallet-probe.mjs --sync
+...
+--sync passed: starting WalletFacade against Preview, waiting for sync...
+Wallet.Sync: ({ readonly id: number; ... event: ledger.Event })
+└─ Transformation process failure
+   └─ Failed to decode ledger event payload
+  issue: Transformation {
+    actual: {
+      id: 4709,
+      raw: '6d69646e696768743a6576656e745b7631345d3a...',
+      protocolVersion: 2001100,
+      maxId: 496574
+    },
+    issue: Unexpected { message: 'Failed to decode ledger event payload' }
+  }
+```
+
+This resolves open question §7#1 (the `wss://`/`https://` scheme): `https://` is correct — the
+`WalletFacade` got past connection and into live sync against the real Preview indexer, failing
+only at the decode step, 14 times in a row over the 60s run (identical failure, not a flaky
+blip). One instance's `actual.type` was `'DustInitialUtxo'`; this is a REAL live event Preview's
+indexer sent, not malformed input from this script.
+
+**Root-caused via the `midnight` MCP server's doc search against Midnight's own published docs,
+not guessed:** queried `mcp__midnight__search_midnight_knowledge_sources` for "What wallet-sdk and
+ledger version is required to connect to the Midnight Preview testnet today." Result,
+`docs.midnight.network/relnotes/support-matrix#known-incompatible-combinations`:
+
+> Wallet SDK 1.x, including 1.2.0, with Mainnet, Preview, or Preprod: Wallets on Wallet SDK 1.x
+> can't transact on ledger 9.
+>
+> Midnight.js 4.1.1 with Mainnet, Preview, or Preprod: Midnight.js 4.1.1 builds ledger 8
+> transactions, which ledger 9 networks reject.
+
+And `docs.midnight.network/relnotes/ledger-9#ledger-version-on-each-network`: **Preview
+relaunched as a brand-new chain on 2026-11-07 and moved to ledger 9** — same generation as
+Mainnet now, with "Contracts, balances, and transaction history from the old ledger 8 chain are
+gone." This repo's pins, confirmed via `cat api-server/package.json` and
+`contract/src/pipeline2-out/compiler/contract-info.json`: `@midnight-ntwrk/wallet-sdk@^1.1.0`,
+`@midnight-ntwrk/midnight-js@^4.1.1`, `@midnight-ntwrk/ledger-v8@^8.1.1`, Compact toolchain
+`0.31.0` — all ledger-8 generation, exactly the row the matrix names. `npm view
+@midnight-ntwrk/wallet-sdk version` / `@midnight-ntwrk/ledger-v9` (doesn't even exist under the
+old scope) confirm the fix lives under the NEW `@midnightntwrk` (no hyphen) npm scope entirely —
+`@midnightntwrk/wallet-sdk@2.0.1`, `@midnightntwrk/midnight-js@6.0.0` — a bigger migration than a
+version bump.
+
+**This is NOT a funding or config problem — it would block a transaction before funding ever
+mattered.** Confirmed the funding path is independently blocked too, so nobody downstream
+mistakes "well at least fund it and see": downloaded and grepped the faucet SPA's own JS bundle
+(`curl https://faucet.preview.midnight.network/assets/index-*.js`) — references `Turnstile`
+directly (Cloudflare's bot-check). The `midnight` MCP's doc search independently confirms: "The
+faucet is a human-facing web page (no programmatic drip endpoint)"
+(`midnight-examples/examples/hello-world/README.md`). Not attempted to automate past this — it's
+an anti-abuse gate, and moot given the finding above regardless.
+
+**Why this isn't fixed tonight:** moving to the ledger-9-compatible stack means recompiling the
+Compact contract with a newer toolchain (0.36.1 or 0.37.0, not the committed `0.31.0`). Midnight's
+own docs, same support-matrix page: "A recompile can change a circuit's verifier key, so a
+contract that is already deployed may need its keys replaced." NOTES.md §6/CLAUDE.md: the
+`compactc` version pin is load-bearing, and the signature scheme is "done, verified, load-bearing
+— never reopen it." A verifier-key change from a forced recompile is exactly the kind of
+signature-scheme-adjacent risk those rules exist to prevent an unattended session from taking.
+This is a deliberate, human-scoped future task (a real ledger-9 migration: new toolchain, new
+runtime, new wallet-sdk/midnight-js major versions, almost certainly a new local devnet node/
+indexer/proof-server image set too, since the current `midnight-node:0.22.3`/
+`indexer-standalone:4.0.1` pins are the OTHER side of this same ledger-8/9 split) — not something
+to start at 2am with no one watching.
+
+**Result for this part of the done condition:** one real deploy+submitTask+audit cycle against
+Preview was **not completed** — but the task's own framing ("converting 'dry-run tested locally'
+into 'verified against the actual target network'") **was** carried out, and the verification
+result is that it's currently impossible with this repo's pinned stack, for a reason that has
+nothing to do with this repo's own code quality (the signature scheme, the contract, the GUIs,
+the local-devnet deploy/submit/audit cycle all remain exactly as solid as every prior session's
+re-verification found them — this is purely an external-network-generation mismatch). Logged in
+`DEPLOYMENT-PLAN.md` §3.2 (top-of-file note + inline), §7 (new item #0, #1 resolved, #2/#3
+reframed), §8 (checklist updated honestly — ticked "verified against Preview" with the actual
+result, unticked "cycle completed against Preview").
+
+**Part 2: consolidated copy-paste VPS runbook — `DEPLOYMENT-PLAN.md` §9, new section, committed.**
+
+Re-verified every specific in §1–§5 against the real current files tonight rather than trusting
+the existing prose (task's own instruction):
+
+- Ports/env-var names re-grepped from source, all confirmed unchanged from §1–§5's existing
+  claims: `api-server/server.js:23-24` (`PORT`=3000, `HOST` default `0.0.0.0` **not**
+  `127.0.0.1` — flagged explicitly in the new §9.5, since the plain-shell runbook steps need
+  `HOST=127.0.0.1` set explicitly or api-server binds every interface by default; the §5.1
+  systemd unit already sets it correctly, the bare-shell version didn't have anything forcing
+  that until tonight's §9.5 called it out), `vendor-console/server.js:38-39` / `auditor-gui/
+  server.js:39-40` (`GUI_PORT`=3200/3100, `API_SERVER_URL`).
+- **Real, newly-found bug in the existing deployment story, not previously caught by three prior
+  "Deployment spike" re-verifications** (because none of them tested a FRESH machine — every
+  prior dry run symlinked back to this worktree's own already-correct `node_modules`, which the
+  `build-release.mjs` header comment already honestly flagged as untested: "does NOT re-prove
+  `npm install` portability"). Tested it for real tonight in a disposable `/tmp` sandbox (outside
+  this worktree, cleaned up after):
+  1. Built the bundle (`node scripts/build-release.mjs`), copied `dist/release/` to a scratch dir,
+     stripped all symlinks (simulating what a fresh VPS would actually have), ran `npm install
+     --legacy-peer-deps --no-audit --no-fund` against it. Result:
+     `node_modules/@midnight-ntwrk/compact-runtime` resolved to `0.15.0` with **no**
+     `contract/node_modules` override — the exact "Version mismatch: compiled code expects
+     0.16.0, runtime is 0.15.0" crash class `build-release.mjs`'s own header already documents as
+     a known trap, except this time a symlink can't fix it (fresh machine, nothing to symlink
+     from). Root cause: the bundle ships no `package-lock.json` and omits the `counter-cli`
+     workspace entirely — both of which the real dev tree has.
+  2. Re-tested with the FULL `pipeline-audit-contract/` source tree instead (rsync'd minus
+     `node_modules`/`dist`/leveldb dirs, `package-lock.json` and `counter-cli/` both present),
+     same fresh `npm install --legacy-peer-deps`. Result: `contract/node_modules/@midnight-ntwrk/
+     compact-runtime@0.16.0` resolved correctly this time — confirmed by `find . -path
+     '*/compact-runtime/package.json'` showing exactly the three expected copies (root 0.15.0,
+     `contract/node_modules` override 0.16.0, `compact-js`'s own nested 0.16.0).
+  3. Booted `api-server` from that fresh-installed full-tree copy for real (`PORT=3091
+     HOST=127.0.0.1 MIDNIGHT_DB_NAME=vps-sim-test node server.js`, pointed at this worktree's
+     already-running local node/indexer/proof-server, not Preview): `GET /health` → `200`, real
+     reconnected contract address; `GET /api/debug/circuit-calls` → `404` with `DEBUG_MODE`
+     unset. Killed the test process and removed the scratch dirs after.
+  - **Conclusion, written into `DEPLOYMENT-PLAN.md` §9.2/§9.3 and corrected in
+    `scripts/build-release.mjs`'s own header comment (small doc-only edit, no logic changed):**
+    a real VPS deploy must `npm install` (not `npm ci` — no lockfile ships in the bundle either
+    way) against the FULL source tree with its `package-lock.json`, not against the pruned
+    `dist/release/` bundle. The bundle's real remaining value is as the secret-free "what's
+    load-bearing" reference §1 already describes, and for same-machine dry runs like §6 — not as
+    the thing you copy to a fresh machine. This was previously asserted as fact (`build-release
+    .mjs`'s own comment said "the real VPS runbook step is `npm ci`...") without ever actually
+    being tested against a fresh machine; now it has been, and the original claim was wrong.
+  - Also found: `midnight-local-dev/` (where `standalone.yml` lives) is a **sibling** of
+    `pipeline-audit-contract/` at this worktree's root, not nested inside it — confirmed via
+    `find . -maxdepth 2 -iname standalone.yml`. §9.2/§9.4 were written to copy and reference both
+    directories correctly; a human copy-pasting only `pipeline-audit-contract/` per §3.1's
+    original prose (which doesn't call out the sibling relationship) would have missed it.
+- `scripts/midnight-stack-supervisor.sh`'s health-check URLs/env-var-override names re-read from
+  its own header — unchanged from §5's existing claims, no drift.
+
+`DEPLOYMENT-PLAN.md` §9 is the actual deliverable: one linear, copy-paste sequence (prerequisites
+→ get the code on the box → install deps correctly → bring up the Midnight stack → start the
+three Node processes with the right env vars → reverse proxy + TLS → verify the deployed posture
+→ ongoing health → a pointer to what changes once the ledger-9 migration in §7#0 lands). Covers
+the **local-devnet-backed** deployment, since that's the only one this stack can actually run
+today — not a limitation invented by this plan, the direct consequence of §7#0.
+
+**What's NOT done:** actual public deployment (correctly out of scope, never attempted — no VPS
+exists yet per this task's own framing, and no push/remote/clone from this worktree). The ledger-9
+migration itself (§7#0) — deliberately not started, flagged for a human decision. systemd units
+still not installed/tested on a real systemd (no systemd in this worktree, same as every prior
+Deployment-spike entry). §7#4 (block-limit ceiling on a fresh node image) and §7#5 (VPS sizing
+benchmark) unchanged — nothing in tonight's work touched a fresh node image or constrained
+hardware. `docs/midnight-context/` still doesn't exist — repeating the flag a fourth time now,
+since CLAUDE.md rule 4's "append to `docs/midnight-context/05-open-questions.md`" still has
+nowhere to go.
+
+**Teardown confirmed clean:** `/tmp` sandbox directories removed (full-repo-test, release-test,
+the downloaded faucet JS); the in-worktree `dist/release` test bundle removed (`dist/` is
+gitignored, so this left no git diff either way); the one scratch `api-server` test process
+(PID 85906) killed and confirmed stopped. `git status --short` at the end: only this task's own
+new/changed files (`scripts/preview-wallet-probe.mjs` new, `scripts/build-release.mjs`'s header
+comment corrected, `DEPLOYMENT-PLAN.md` updated, this entry) plus the pre-existing, already-
+flagged `package-lock.json` license drift, untouched.
+
+### 2026-12-20 — Overnight loop: Official conformance script — run locally, found and fixed a real FAIL, both GUIs now PASS
+
+Handed BACKLOG.md's "Run the official conformance script locally and fix what it finds" task.
+Read PROJECTCONTEXT.md and this file in full first, per standing instruction. Confirmed before
+touching anything: `podman ps` showed `midnight-node`/`midnight-proof-server`/`midnight-indexer`
+all `Up`/`healthy`; `pipeline-redis` also up (left running by a prior session, not touched);
+`/usr/bin/chromium-browser` present and real (Fedora native package, not snap — confirmed via
+`chromium-browser --version` → `Chromium 159.0.8154.107`, and via the official check's own
+driver reporting `Chrome/159.0.8154.107` later, so no `--files-only` fallback was needed).
+`git status --short` showed the same pre-existing, already-flagged `package-lock.json` license
+drift every session since the vendor-console advanced-panel task has noted — left untouched,
+same reasoning as those entries.
+
+**Found two stale, already-running `node server.js` processes left over from an earlier session
+tonight** (PIDs 53245 on :3000, 59875 on :3200, logs named `*-advpanel.log` — leftovers from the
+vendor-console/auditor-gui advanced-panel tasks earlier this same night), plus unrelated
+`vps-sim-server.log`/`preview-sync-*.log` scratch files from the Deployment entry directly above
+this one. Per this file's own "cold-start everything: do not trust inherited processes" rule, and
+per this task's own instruction to start the GUI(s) "fresh (cold-started)," killed both stale
+processes and `rm -f`'d the stale `deployed-address.json` rather than reusing the inherited
+contract/stack.
+
+**Cold start, for real:** fresh `api-server` (`DEBUG_MODE=1`, needed so `/api/debug/*` is
+reachable if anything downstream needed it — nothing here actually used it, but it was already
+the convention from the last fresh-start entry), `POST /api/deploy`'d a brand-new contract
+(`2051912dbc3847f60eb76b60f556b0b59d2d579373dda7444a81cb3e9797d89c`), ran `scripts/seed-demo.mjs`
+to completion (11/11 tasks + 3 vendors + 2 auditors + HR + ADMIN, all newly inserted, zero
+skipped), then started `vendor-console` (:3200) and `auditor-gui` (:3100) as fresh sibling
+processes. Noted in passing, not investigated further since it's exactly the documented trap:
+mid-seeding reconciliation passes logged several `RECONCILIATION MISMATCH on-chain=null` /
+`UNCHECKABLE` lines for records that had just settled — by the time seeding finished, a fresh
+reconciliation pass read `0 mismatch(es), 11 uncheckable` (the indexer losing the contract action
+for an already-settled tx, NOTES.md §6's "indexer crash-loops/loses data under load — restart,
+don't fix" trap, not a contract or content-store bug; `GET /api/tasks/:taskId` reads for all 11
+seeded tasks were confirmed correct throughout via the two GUIs' own pages regardless).
+
+**Read `agentic-web-conformance/conformance/README.md` in full before running anything**, per the
+task's own instruction, including its safety note (the check calls real agent actions with
+made-up values, irreversible ones included) — ran it only against this disposable, freshly-seeded
+stack, never anything worth keeping.
+
+**First run, `node conformance/check_site.mjs http://localhost:3200/ --local-site --json`:**
+every file-side check passed (S1-S2, M1-M5, L1, N1-N12, F1, R1 all PASS/WARN-only — the WARN is
+just S2 `site.https`, expected and explicitly fine for `--local-site` per the README). **One real
+FAIL: `P1 page.runs`** — "The check found no message box or start button within 15 seconds... It
+found 7 text fields (best score 1, 2 needed)." The screenshot it saved
+(`/tmp/stage1-page-check/localhost-1797749447954.png`) showed the guided-submission form fully
+rendered, but the `#assistant` section's status line stuck on its initial "Connecting the
+assistant…" text — meaning the vendored neuro-san-web runtime never finished mounting the chat
+widget into `data-ns-slot="chat"` within the page.
+
+**Root-caused with a standalone CDP probe** (`/tmp/cdp-debug.mjs`, not committed — a throwaway
+diagnostic script, written because the official check's own screenshot wasn't enough to see *why*
+boot failed): launched `chromium-browser --headless=new --remote-debugging-port=9222`, connected
+over the DevTools protocol directly from Node (Node 24 ships a native `WebSocket`, no npm package
+needed), navigated to `http://localhost:3200/`, and captured `Runtime.consoleAPICalled`/
+`Runtime.exceptionThrown`. Caught the real error immediately:
+`console.error: Assistant startup failed TypeError: Failed to fetch dynamically imported module:
+http://localhost:3200/runtime/index.js`. All of `runtime/index.js`'s own transitive imports
+resolved to real files on disk and returned `200` over HTTP — except
+`runtime/generated/graph.gen.mjs` and `runtime/generated/validation.gen.mjs` (imported by
+`runtime/kernel.js`), which `vendor-console/server.js`'s static file server was sending with
+`Content-Type: application/octet-stream` instead of a JS MIME type, because its `MIME` map
+(`vendor-console/server.js:151-156`) only has entries for `.html`/`.js`/`.css`/`.wasm` — no
+`.mjs`. Chrome refuses to execute an ES module served with a non-JavaScript MIME type, which
+V8 surfaces as the generic "Failed to fetch dynamically imported module" on the *parent*
+dynamic `import()` in `site.js`, not a more specific error pointing at the real nested file —
+hence needing the CDP probe to see past the generic message. `auditor-gui/server.js` has the
+exact same `MIME` map (byte-for-byte), same bug, same root cause — confirmed independently by
+grepping it before touching anything.
+
+**This was a real, previously-undetected bug, not a conformance-script artifact** — confirmed by
+checking `agent-playground/server.js` (built 2026-12-16/17), which already carries `'.mjs':
+'text/javascript; charset=utf-8'` in its own `MIME` map. That fix was made once, for the one page
+that needed it at the time, and never backported to `vendor-console/server.js` or
+`auditor-gui/server.js` — both of which have carried the *exact* same vendored runtime (and the
+same two `.mjs` files inside it) since before that task. The reason no prior session caught this:
+every existing e2e test in this repo (`tests/agentic-web-{vendor,auditor}-e2e.mjs`,
+`tests/task31-vendor-console-e2e.mjs`, the two advanced-panel tests) loads the real `public/*.js`
+files over real HTTP but through Node's own module loader (`task2-import-map-loader.mjs`'s
+technique), not an actual browser — Node has no concept of "wrong MIME type for a module script,"
+so it silently tolerated exactly the bug a real browser (and a real visitor) would hit. Tonight's
+conformance check is the **first real-browser exercise of this page's chat assistant boot path in
+this repo's history** — a genuine gap in the existing test strategy that the task's "small,
+obviously correct fix" instruction fit perfectly, not something to leave for later.
+
+**Fix:** added `'.mjs': 'text/javascript; charset=utf-8',` to the `MIME` map in both
+`vendor-console/server.js` and `auditor-gui/server.js` (one line each, no logic touched). Killed
+and restarted both GUI processes, re-ran the CDP probe against each: `#assistant-status` now
+reads "Assistant connected to this page." / "Assistant needs your AI provider key..." (the
+no-key path, since no `CONFORMANCE_OTARI_API_KEY` is set in this environment) instead of the
+stuck "Connecting…" text, on both sites.
+
+**Re-ran the official check against both sites, cleanly, no key set (so `page.model`'s real
+request is skipped by design, per the README — this still allows PASS):**
+
+- `vendor-console` (`conformance-reports/vendor-console-2026-12-20.json`): **PASS, 0 FAILs.**
+  `P1 page.runs` now passes (7 model requests, tool call round-tripped). `P4 page.asks` passes
+  cleanly: `website_submit_task` is marked irreversible, the real confirmation dialog
+  (`site.js`'s `DIALOGS.submit_task`) opened, the check answered No, and nothing was sent — the
+  exact "tamper primitive" / confirm-before-write story this fork is built around, now proven
+  against a real browser driving the real page, not just this repo's own Node-level tests.
+- `auditor-gui` (`conformance-reports/auditor-gui-2026-12-20.json`): **PASS, 0 FAILs, one WARN**
+  (`P4 page.asks`: `website_list_records` isn't marked `irreversible` and sent a POST to
+  `/api/audit/records` before the visitor agreed; the check stopped it, so nothing leaked, but the
+  README's own rule is clear that an un-marked write still only WARNs, it doesn't FAIL). **Not
+  fixed tonight** — per the task's own instruction ("fix real FAILs; log bigger things as a
+  finding"), this is a WARN not a FAIL, and the right fix (deciding whether `list_records` is
+  semantically a "write" at all — it is a POST only because every `/api/audit/*` route needs a
+  signed-AUDITOR body, not because it mutates state) is a product/naming decision, not a
+  five-minute mechanical one. Logged here as a known gap for whoever next touches
+  `pipeline_auditor.network.json`'s action metadata or `auditor-gui/public/site-actions.js`.
+
+**Both JSON reports committed** at `pipeline-audit-contract/conformance-reports/
+vendor-console-2026-12-20.json` and `auditor-gui-2026-12-20.json` — scanned both for secret-like
+strings before committing (none found; no `CONFORMANCE_*` key was set this run, so the check never
+had a real key to leak in the first place).
+
+**Regression check, scoped to the size of the fix:** the change is a one-line addition to a static
+MIME-type lookup table in each of two files, touching zero request-handling logic. Did not re-run
+the full multi-minute e2e suites tonight (each spins up its own fresh contract and multiple real
+~20-30s circuit calls; the fix cannot affect their outcomes since none of them load a page through
+an actual browser, per the gap described above) — instead confirmed directly: both GUIs' `/`
+routes still return `200` after the restart, both advanced-lookup panels built in the two entries
+directly above this one are untouched by this diff (`git diff` shows only the `MIME` map lines),
+and the two conformance re-runs above themselves exercise the real page end-to-end, including the
+guided-submission tab, the wallet selector, and a real signed-tool round trip — a stronger
+real-browser regression signal for this specific surface than the existing Node-based e2e tests
+would have given anyway.
+
+**What's NOT done, not silently dropped:**
+- `auditor-gui`'s `P4 page.asks` WARN (`website_list_records`) — logged above, left for a human
+  product decision.
+- No `CONFORMANCE_OTARI_API_KEY` was available in this environment, so `P2 page.model`'s real
+  model request was never exercised tonight (INFO, not a FAIL, on both reports) — a human with a
+  real Otari key could re-run both commands below to additionally confirm a real model accepts
+  each page's request shape; everything else in Stage 1 is already proven without it.
+- Did not touch `agent-playground/` (the third page that already had the `.mjs` fix) — out of
+  scope, it isn't one of the two sites this task named, and it is not part of either published
+  manifest the check was pointed at.
+- Did not touch BACKLOG.md's own heading/tag text (one-task-per-night, "human moves headings to
+  Done" convention, same as every entry above) — flagging that **this task's own done condition
+  (a conformance report committed for at least one site, every FAIL fixed or logged) is exceeded:
+  both sites have a committed, clean PASS report tonight.**
+
+**Processes left running for the human to inspect / re-run the check against** (same reasoning as
+the Browser-runtime entry above — benefits from staying up): `api-server` `:3000`, `vendor-console`
+`:3200`, `auditor-gui` `:3100`. Logs at `/tmp/api-server-conformance.log`,
+`/tmp/vendor-console-conformance.log`, `/tmp/auditor-gui-conformance.log`. To re-run the check
+yourself: `node /home/claudekaren/projects/openAgenticWebChallenge/agentic-web-conformance/
+conformance/check_site.mjs http://localhost:3200/ --local-site` (swap the port for `auditor-gui`).
+The scratch CDP debug Chrome (port 9222, profile `/tmp/chrome-profile-debug2`) was killed after
+use; its profile directory under `/tmp` was left in place (outside this worktree, no git-relevant
+state, not worth a destructive cleanup command for).
