@@ -131,6 +131,23 @@ async function handleSegments(req, res) {
     }
 }
 
+// ---- Advanced-panel segment lookup: GET /api/segments/:segmentId/tasks ----
+//
+// Same plain read-through shape as handleSegments above, proxying to an api-server
+// route that already existed (Task 19's derived-view endpoint) but this GUI never
+// exposed -- the advanced lookup panel's "look up every task in a segment" half.
+// Reusing this existing route rather than inventing a new one, per the advanced-panel
+// task's own instruction.
+async function handleSegmentTasks(req, res, segmentId) {
+    try {
+        const upstream = await fetch(`${API_BASE}/api/segments/${encodeURIComponent(segmentId)}/tasks`);
+        const body = await upstream.json();
+        sendJson(res, upstream.status, body);
+    } catch (err) {
+        sendJson(res, 502, { error: `Could not reach api-server at ${API_BASE}: ${err.message}` });
+    }
+}
+
 const MIME = {
     '.html': 'text/html; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',
@@ -255,6 +272,10 @@ const server = http.createServer(async (req, res) => {
         if (url.pathname === '/api/segments' && req.method === 'GET') {
             return await handleSegments(req, res);
         }
+        const segmentTasksMatch = url.pathname.match(/^\/api\/segments\/([^/]+)\/tasks$/);
+        if (segmentTasksMatch && req.method === 'GET') {
+            return await handleSegmentTasks(req, res, decodeURIComponent(segmentTasksMatch[1]));
+        }
         if (url.pathname === '/api/tasks' && req.method === 'POST') {
             return await proxySubmitTask(req, res);
         }
@@ -279,6 +300,7 @@ server.listen(PORT, () => {
     console.log(`   GET  /api/wallets for the configured test-wallet list (wallet selector).`);
     console.log(`   GET  /api/contract-status for the connected-address/chain banner.`);
     console.log(`   GET  /api/segments for the segment-ID autofill <datalist> (suggestion only, not a whitelist).`);
+    console.log(`   GET  /api/segments/:segmentId/tasks for the advanced panel's segment lookup.`);
     console.log(`   POST /api/tasks -- forwards a browser-signed submitTask call verbatim.`);
     console.log(`   GET  /api/tasks/:taskId -- read-back proxy (Task 30's shared-cache PENDING overlay underneath).`);
 });

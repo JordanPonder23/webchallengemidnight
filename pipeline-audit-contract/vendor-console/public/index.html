@@ -34,69 +34,99 @@
 </header>
 
 <main>
-  <section>
-    <h2>Identity: act as…</h2>
-    <p class="hint">
-      <code>submitTask</code> requires a real on-chain proof of
-      <code>Role.CONTRACTOR</code> (an approved, active contractor) --
-      pick a CONTRACTOR test wallet to submit normally, or pick a
-      different role on purpose to demo the rollback+error path (a clean
-      403, not a crash). The keyId shown is derived entirely in this
-      browser tab; the seed never leaves this page.
-    </p>
-    <label>Wallet <select id="wallet-select"><option value="">-- pick a test wallet --</option></select></label>
-    <div id="wallet-identity" class="result"></div>
-  </section>
+  <div class="view-tabs" role="tablist">
+    <button type="button" id="tab-guided" class="view-tab" role="tab" aria-selected="true" aria-controls="guided-view">Guided submission</button>
+    <button type="button" id="tab-advanced" class="view-tab" role="tab" aria-selected="false" aria-controls="advanced-view">Advanced lookup</button>
+  </div>
+  <p class="hint tab-hint">
+    Human decision, 2026-12-19: one page with a bolt-on advanced panel, not a second
+    site. <strong>Guided submission</strong> is the friendly signed-write flow below.
+    <strong>Advanced lookup</strong> is a direct, no-signing read of a real task or
+    segment ID straight off the same data paths this page's own forms use
+    (<code>GET /api/tasks/:taskId</code>, <code>GET /api/segments/:segmentId/tasks</code>)
+    -- for a judge or auditor who just wants to check one specific record.
+  </p>
 
-  <section>
-    <h2>Submit a task</h2>
-    <p class="hint">
-      On submit, this form's own data is rendered below as
-      <strong>PENDING</strong> immediately -- before the network request
-      that will take ~20-30s to settle on-chain even resolves. When the
-      real response lands: success replaces the preview with the server's
-      real data; any failure (signature/role rejection, a already-exists
-      "false", a network error) rolls the preview back and shows a plain
-      error. No failure-class-specific UX in this first pass -- see
-      BACKLOG.md's Task 30 item 3 for why that's intentionally parked.
-    </p>
-    <label>Task ID <input id="form-task-id" placeholder="e.g. vendor-console-task-1"></label>
-    <label>Segment ID <input id="form-segment-id" list="segment-id-suggestions" placeholder="e.g. segment-north-3"></label>
-    <datalist id="segment-id-suggestions"></datalist>
-    <label>Status
-      <select id="form-status">
-        <option value="PENDING" selected>PENDING</option>
-        <option value="COMPLETED">COMPLETED</option>
-        <option value="FAILED">FAILED</option>
-      </select>
-    </label>
-    <label>Report hash (any short tag) <input id="form-report-hash" placeholder="e.g. sha256-abc123"></label>
-    <label>Measurements / notes <input id="form-measurements" placeholder="free text — hashed before signing, hashed again before the circuit call"></label>
-    <label>Timestamp (unix seconds) <input id="form-timestamp" type="number"></label>
-    <label>Signer seed <input id="form-seed" placeholder="pick a wallet above, or paste a seed"></label>
-    <label>Nonce <input id="form-nonce" type="number" min="1" value="1"></label>
-    <button id="submit-btn">Submit task</button>
-    <div id="submit-result" class="result"></div>
-  </section>
+  <div id="guided-view" class="view-panel" role="tabpanel" aria-labelledby="tab-guided">
+    <section>
+      <h2>Identity: act as…</h2>
+      <p class="hint">
+        <code>submitTask</code> requires a real on-chain proof of
+        <code>Role.CONTRACTOR</code> (an approved, active contractor) --
+        pick a CONTRACTOR test wallet to submit normally, or pick a
+        different role on purpose to demo the rollback+error path (a clean
+        403, not a crash). The keyId shown is derived entirely in this
+        browser tab; the seed never leaves this page.
+      </p>
+      <label>Wallet <select id="wallet-select"><option value="">-- pick a test wallet --</option></select></label>
+      <div id="wallet-identity" class="result"></div>
+    </section>
 
-  <section>
-    <h2>Passive widget — reads the same record through the shared overlay</h2>
-    <p class="hint">
-      A second, independent reader. It never talks to the optimistic
-      preview above directly -- it only ever calls
-      <code>GET /api/tasks/:taskId</code>, the exact same route any other
-      consumer (a dashboard, another service) would use, which itself
-      reads through Task 30's shared-cache PENDING overlay. Submitting the
-      form above auto-fills this task ID and starts watching, so you can
-      see this independent reader observe PENDING and then converge to
-      SETTLED -- the concrete scenario the whole Task 30/31 thread started
-      from.
-    </p>
-    <label>Task ID to watch <input id="watch-task-id" placeholder="auto-filled on submit, or type one in"></label>
-    <button id="watch-btn">Start watching</button>
-    <button id="stop-watch-btn">Stop</button>
-    <div id="watch-result" class="result"></div>
-  </section>
+    <section>
+      <h2>Submit a task</h2>
+      <p class="hint">
+        On submit, this form's own data is rendered below as
+        <strong>PENDING</strong> immediately -- before the network request
+        that will take ~20-30s to settle on-chain even resolves. When the
+        real response lands: success replaces the preview with the server's
+        real data; any failure (signature/role rejection, a already-exists
+        "false", a network error) rolls the preview back and shows a plain
+        error. No failure-class-specific UX in this first pass -- see
+        BACKLOG.md's Task 30 item 3 for why that's intentionally parked.
+      </p>
+      <label>Task ID <input id="form-task-id" placeholder="e.g. vendor-console-task-1"></label>
+      <label>Segment ID <input id="form-segment-id" list="segment-id-suggestions" placeholder="e.g. segment-north-3"></label>
+      <datalist id="segment-id-suggestions"></datalist>
+      <label>Status
+        <select id="form-status">
+          <option value="PENDING" selected>PENDING</option>
+          <option value="COMPLETED">COMPLETED</option>
+          <option value="FAILED">FAILED</option>
+        </select>
+      </label>
+      <label>Report hash (any short tag) <input id="form-report-hash" placeholder="e.g. sha256-abc123"></label>
+      <label>Measurements / notes <input id="form-measurements" placeholder="free text — hashed before signing, hashed again before the circuit call"></label>
+      <label>Timestamp (unix seconds) <input id="form-timestamp" type="number"></label>
+      <label>Signer seed <input id="form-seed" placeholder="pick a wallet above, or paste a seed"></label>
+      <label>Nonce <input id="form-nonce" type="number" min="1" value="1"></label>
+      <button id="submit-btn">Submit task</button>
+      <div id="submit-result" class="result"></div>
+    </section>
+  </div>
+
+  <div id="advanced-view" class="view-panel" role="tabpanel" aria-labelledby="tab-advanced" hidden>
+    <section>
+      <h2>Advanced: look up a task record directly</h2>
+      <p class="hint">
+        Bypasses the guided form entirely -- no wallet, no signing, no optimistic
+        preview. Type any real task ID and this reads it straight back via
+        <code>GET /api/tasks/:taskId</code>, the exact same route any other
+        consumer (a dashboard, another service, the guided form's own
+        reconciliation read above) would use, which itself reads through Task
+        30's shared-cache PENDING overlay. Submitting a task in the Guided tab
+        auto-fills this field and starts watching it here, so switching to this
+        tab lets you see that same independent reader observe PENDING and then
+        converge to SETTLED.
+      </p>
+      <label>Task ID <input id="watch-task-id" placeholder="paste/type a real task ID, or auto-filled on submit"></label>
+      <button id="watch-btn">Look up task</button>
+      <button id="stop-watch-btn">Stop watching</button>
+      <div id="watch-result" class="result"></div>
+    </section>
+
+    <section>
+      <h2>Advanced: look up every task in a segment</h2>
+      <p class="hint">
+        Same direct-read posture, for a segment ID instead of a task ID -- reads
+        <code>GET /api/segments/:segmentId/tasks</code> (the derived view already
+        built for the segment-ID autofill feature), listing every real record
+        currently known to belong to that segment.
+      </p>
+      <label>Segment ID <input id="segment-lookup-id" list="segment-id-suggestions" placeholder="e.g. segment-north-3"></label>
+      <button id="segment-lookup-btn">Look up segment</button>
+      <div id="segment-lookup-result" class="result"></div>
+    </section>
+  </div>
 
   <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
     <h2 id="assistant-heading">Ask the Vendor Console assistant</h2>

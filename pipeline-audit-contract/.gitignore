@@ -85,3 +85,8 @@ deployed-address.json
 # above, never something to share across environments/worktrees.
 api-server/data/
 
+# tests/lib/spawn-server.mjs's own per-run scratch directory: disposable
+# content-store/commit-queue sqlite files + deployed-address.json copies,
+# one set per spawnFreshServer() call -- never something to commit.
+tests/.tmp/
+

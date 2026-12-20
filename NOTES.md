@@ -1826,3 +1826,119 @@ directly:** `api-server :3000`, `vendor-console :3200`, `auditor-gui :3100`, `ag
 :3300`. `demo/demo-manifest.json` (gitignored, present on disk in this worktree) has the exact
 callerKeys this session's runs produced, for cross-checking against `DEMO-STORYBOARD.md`'s
 pre-run checklist before filming.
+
+### 2026-12-19/20 — Overnight loop: Vendor-console advanced/granular lookup panel — built, 20/20 live, no regression
+
+Handed BACKLOG.md's "Vendor-console — bolt an advanced/granular lookup panel onto the existing
+UI" task (human decision, 2026-12-19, no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag). Read
+PROJECTCONTEXT.md and this file in full first, per standing instruction.
+
+**Infra check before touching code, per NOTES.md's own "verify, don't blame code" rule:**
+`midnight-node`/`midnight-proof-server` were up; `midnight-indexer` had crash-looped on the
+documented SQLite-pool-timeout trap (`pool timed out while waiting for an open connection`) —
+restarted it (`docker start midnight-indexer`), confirmed healthy via a real GraphQL query.
+Separately discovered mid-task (not in this task's own "known traps" list, but required by the
+segment-lookup half of this feature): the shared Redis cache (`pipeline-redis`, Task 9's
+`api-server/shared-cache.js` + `reverse-index.js`) was also not running — unlike the Midnight
+stack, nothing had started it this session. Started it the same way `tests/lib/orchestrate.mjs`'s
+own `ensureRedisUp()` does (`podman start pipeline-redis`). **Flagging this for the next session's
+own infra checklist:** Redis is a real, silent dependency for any feature that touches
+`reverse-index.js`'s SADD/SMEMBERS (segment/contractor membership) — it fails *silently*
+(shared-cache.js's own documented resilience: an unreachable Redis just degrades each op to a
+no-op) rather than erroring, so a missing-Redis bug looks exactly like "the feature returns an
+empty list" with no exception anywhere. Cost real debugging time on this task's own e2e test
+before the cause was found — see below.
+
+**Design decision, reusing the human's own framing:** one page, a bolt-on toggle, not a second
+site. Read `vendor-console/public/index.html`/`app.js`/`page.js`/`server.js` first — the existing
+"Passive widget" section already read a single real task record via `GET /api/tasks/:taskId`
+(`page.js`'s `VendorPage.checkTaskStatus`), but it lived inline, always visible, auto-wired only
+to the submit form's own taskId — not a separately-reachable "advanced" view, and no segment
+lookup existed at all. Built:
+
+- `vendor-console/public/index.html` — wrapped the existing Identity + Submit-a-task sections in
+  a new `#guided-view` panel, and the existing passive-widget section (renamed/reframed, not
+  rewritten) plus a new segment-lookup section in a new `#advanced-view` panel, both behind two
+  tab buttons (`#tab-guided`/`#tab-advanced`). Plain show/hide via `hidden`, no routing — both
+  panels' DOM and JS listeners exist the whole time, so the advanced tab's watch-poller started by
+  a guided-tab submit keeps running even while hidden (switching to Advanced after submitting
+  shows an already-in-flight PENDING→SETTLED convergence, not a restart).
+- `vendor-console/public/app.js` — `showView()` tab-switch handler; a new segment-lookup click
+  handler calling `VendorPage.lookupSegment` and rendering a table (reusing the existing
+  `.status-pill`/table CSS classes, same pattern `app.js` already used elsewhere) plus a raw-JSON
+  `<details>` fallback.
+- `vendor-console/public/page.js` — added `VendorPage.lookupSegment({segmentId})`, the one new
+  page-object method this task needed, calling a proxy route that didn't exist on this GUI yet.
+- `vendor-console/server.js` — added a `GET /api/segments/:segmentId/tasks` proxy route. **No new
+  API surface on api-server itself** — this route already existed there (Task 19's derived-view
+  endpoint, built for a different consumer); this GUI had simply never exposed it. Matches the
+  task's own instruction to reuse existing data paths rather than invent new ones; the task-ID
+  half of the advanced panel reuses the pre-existing `GET /api/tasks/:taskId` proxy verbatim.
+- `vendor-console/public/style.css` — `.view-tabs`/`.view-tab`/`.view-tab.active` styling only.
+
+**Verified against a real, disposable, cold-started stack — `tests/vendor-console-advanced-panel-
+e2e.mjs` (new), following `task31-vendor-console-e2e.mjs`'s own established pattern (disposable
+child-process `register()` hook, loads the REAL `public/page.js`/`signing-browser.js` over real
+HTTP from a real running vendor-console instance, not a copy):**
+- Deploys a fresh contract, bootstraps ADMIN, approves one real CONTRACTOR.
+- Confirms `index.html` actually ships the tab/toggle markup (`tab-guided`, `tab-advanced`,
+  `guided-view`, `advanced-view`, `watch-task-id`, `segment-lookup-id`) — a static-shape check
+  standing in for a real-browser click-through, since neither Playwright nor Puppeteer is
+  installed in this worktree (same documented gap `agent-playground/README.md`/`demo/README.md`
+  already flag for their own tests).
+- Submits one real `submitTask` via the real browser-signing path, settles on-chain.
+- `VendorPage.checkTaskStatus({taskId})` — the exact function the advanced tab's "Look up task"
+  button calls — retrieves the real settled record (taskId/segmentId/contractorId all match the
+  real signer's keyId); a lookup for a genuinely nonexistent taskId returns a clean `ok:false`,
+  not a crash.
+- `VendorPage.lookupSegment({segmentId})` — the new method — lists that same task by segmentId;
+  the new `GET /api/segments/:segmentId/tasks` proxy route, checked directly (not just through
+  page.js), returns the identical result.
+- Zero-key-custody check (same discipline as every other browser-signing-path test in this repo):
+  vendor-console's own stdout/stderr contains no seed/private-scalar substring.
+- **First run failed 2/20** (`advanced panel segment lookup includes the seeded task` /
+  `direct proxy response matches page.js's own result`, both empty-list failures) — root-caused to
+  the missing-Redis infra gap described above, not a code bug; fixed by starting `pipeline-redis`,
+  reran clean: **20/20 passed.**
+- Regression check: reran the pre-existing `task31-vendor-console-e2e.mjs` unmodified (same files
+  this task touched) — **19/19 passed**, no regression to the guided submit flow, optimistic UI,
+  or either documented rollback path.
+
+**Also verified interactively against a second, persistent, non-disposable instance** (left
+running for the human, see below) — cold-started separately from the e2e test's own disposable
+one: fresh `api-server` on `:3000` (`DEBUG_MODE=1`), `POST /api/deploy` →
+`4de3e9051443b62845704f0b3fb5bc9ccefdb8d4b5b1739e6cd28e6427e20189`, `node scripts/seed-demo.mjs`
+(11/11 tasks newly inserted, 3 vendors + 2 auditors + HR onboarded — full transcript in that
+run's own stdout, keyIds included), `vendor-console` on `:3200`. Confirmed via direct `curl`
+against vendor-console's own proxy routes (exactly what the Advanced panel's browser JS calls):
+`GET /api/tasks/VALLEYX-01` returns the real settled record; `GET /api/segments/PL-14N-
+ValleyCrossing/tasks` lists all three real tasks in that segment (`VALLEYX-01/02/03`); `GET
+/api/contract-status` confirms `connected: true` against the real deployed address above.
+
+**What's NOT done,** not silently dropped: no real-browser (Playwright/Puppeteer) screenshot/click
+capture of the tab switch itself — same tooling gap every other UI task in this repo's NOTES.md
+has already flagged (neither is installed in this worktree); the static-shape + proxied-data-path
+checks above are this repo's established substitute. Did not touch the sibling "Auditor-gui —
+bolt an advanced/granular lookup panel" task (BACKLOG.md, directly below this one) — explicitly
+out of scope for tonight's dispatch (this task's own prompt named only vendor-console), and
+one-task-per-night convention besides; it's a real, concrete candidate for tomorrow, and per its
+own text should "look like its sibling" — this entry is exactly what that sibling task should
+mirror. Did not touch BACKLOG.md's own heading/tag text (one-task-per-night, "human moves headings
+to Done" convention, same as every entry above) — flagging that **this task's own done condition
+(switch into Advanced, type a real task ID, see its real record, switch back, verified against a
+real cold-started stack with a real seeded task, committed) is met and directly demonstrated
+above**, against both a disposable test stack and a second, persistent, human-clickable one.
+
+**Processes left running for the human to click through interactively:** `api-server :3000`
+(log: `/tmp/api-server-advpanel.log`), `vendor-console :3200` (log: `/tmp/vendor-console-
+advpanel.log`) — open `http://localhost:3200/`, click "Advanced lookup," type `VALLEYX-01` (or
+any of the other 10 seeded taskIds — see this run's seed-demo.mjs transcript / `scripts/seed-
+manifest.json`, gitignored, present on disk) or segment id `PL-14N-ValleyCrossing` /
+`PL-22S-CompressorSpur` / `PL-22S-TankFarmLateral` / `PL-07E-RidgeTraverse`. Also left the
+`agent-playground`/`demo/` processes from the two sessions above this entry untouched — did not
+restart or redeploy anything belonging to them.
+
+**One infra note for whoever runs this worktree's full `npm test` next:** `pipeline-redis` is
+now running (started by this session, not stopped) — leaving it up, since `ensureRedisUp()`
+tolerates an already-running container identically to one it starts itself, and stopping it would
+undo a fix this entry just made for a real, previously-silent gap.
