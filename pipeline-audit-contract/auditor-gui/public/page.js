@@ -7,6 +7,11 @@
 // -- compare one record against its on-chain commitment, and list known records. The
 // OLDER standalone "disclose" console was deliberately removed in Task 29e; this file
 // does not resurrect it (see app.js's own header comment for why).
+// BACKLOG.md "Auditor-gui -- bolt an advanced/granular lookup panel" (human decision,
+// 2026-12-19, mirrors the vendor-console sibling task): added parseRecordId +
+// lookupRecordWithSeed below. No new comparator implementation -- the Advanced tab's
+// single-field lookup runs through the exact same _signAndCompare every other entry
+// point here already uses.
 import { deriveKeypairFromSeed, signDisclose, keyIdFor, DISCLOSURE_FIELD } from './signing-browser.js';
 
 // See vendor-console/public/page.js's identical comment: relative fetch has no
@@ -71,6 +76,19 @@ try {
 
 function findWallet(party) {
     return wallets.find((w) => w.party === party);
+}
+
+// recordId namespace (api-server/server.js: taskContentRecordId/
+// memberContentRecordId/projectInfoRecordId) is "task:<id>", "members:<id>", or the
+// literal singleton "project:info" -- the one real parser for that shape, shared by
+// the Advanced tab's single-field lookup (lookupRecordWithSeed below) and, via
+// app.js's own loadRecordIdIntoForm, the Guided tab's "click a listed record to load
+// it" convenience. One real implementation, not two independently-maintained ones.
+export function parseRecordId(recordId) {
+    if (recordId === 'project:info') return { kind: 'project-info' };
+    if (recordId.startsWith('task:')) return { kind: 'task', taskId: recordId.slice('task:'.length) };
+    if (recordId.startsWith('members:')) return { kind: 'member', identityHash: recordId.slice('members:'.length) };
+    return null;
 }
 
 // Each record kind maps to exactly one api-server route (see api-server/server.js's
@@ -206,6 +224,26 @@ export const AuditorPage = {
         return AuditorPage._signAndCompare({
             identity, keyId, signerLabel: {},
             nonce: BigInt(nonce), kind, taskId, identityHash, proofTaskId,
+        });
+    },
+
+    /**
+     * Advanced-tab entry point: a single raw recordId (e.g. "task:VALLEYX-01",
+     * "members:<hex>", or "project:info") instead of the Guided tab's record-kind
+     * selector + per-kind fields. Parses it via parseRecordId above and runs the
+     * EXACT same _signAndCompare as compareRecordWithSeed -- bypassing the kind
+     * selector changes nothing about which comparator implementation runs.
+     */
+    async lookupRecordWithSeed({ seed, nonce, recordId, proofTaskId }) {
+        const parsed = parseRecordId(String(recordId || '').trim());
+        if (!parsed) {
+            return { ok: false, reason: `Unrecognized record ID "${recordId}" -- expected "task:<id>", "members:<hex>", or the literal "project:info".`, field: 'recordId' };
+        }
+        const identity = await deriveKeypairFromSeed(seed);
+        const keyId = toHex(keyIdFor(identity.pkX, identity.pkY));
+        return AuditorPage._signAndCompare({
+            identity, keyId, signerLabel: {},
+            nonce: BigInt(nonce), kind: parsed.kind, taskId: parsed.taskId, identityHash: parsed.identityHash, proofTaskId,
         });
     },
 

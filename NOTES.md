@@ -1942,3 +1942,121 @@ restart or redeploy anything belonging to them.
 now running (started by this session, not stopped) — leaving it up, since `ensureRedisUp()`
 tolerates an already-running container identically to one it starts itself, and stopping it would
 undo a fix this entry just made for a real, previously-silent gap.
+
+### 2026-12-20 — Overnight loop: Auditor-gui advanced/granular lookup panel — built, 17/17 live, no regression
+
+Handed BACKLOG.md's "Auditor-gui — bolt an advanced/granular lookup panel onto the existing UI"
+task — explicitly the sibling of the vendor-console entry directly above this one ("read that task
+first, this one should look like its sibling, not a reinvention"). Read PROJECTCONTEXT.md and this
+file in full first, per standing instruction, including the vendor-console entry in detail before
+touching anything.
+
+**Infra check before touching code:** `podman ps` showed `midnight-node`/`midnight-proof-server`/
+`midnight-indexer` all healthy and `pipeline-redis` already up (left running by the vendor-console
+session directly above) — no restart needed tonight, unlike that session.
+
+**What "guided" vs "advanced" means here, since this GUI's whole existing page is already a
+comparator (unlike vendor-console, which has a genuinely separate submit-vs-read distinction):**
+read `auditor-gui/public/index.html`/`app.js`/`page.js`/`server.js` first. The existing "Compare a
+record against the chain" section already lets someone type an exact ID — but only through a
+record-kind selector (task / member / project-info) that first picks which fields to show. That
+structured, pick-the-kind-first flow is what this task calls **Guided**. **Advanced** is a new,
+single "Record ID" field that bypasses the kind selector entirely — type the raw
+`task:<taskId>`/`members:<identityHash>`/`project:info` ID directly (api-server/server.js's own
+content-store recordId namespace) and it parses and dispatches itself. One real structural
+difference from vendor-console's sibling panel, flagged not papered over: vendor-console's advanced
+lookup needs **no signing at all** (plain `GET` reads); every `/api/audit/*` route here requires a
+real on-chain proof of `Role.AUDITOR` regardless of which tab reads it, so the Identity (wallet-
+select) section stays shared across both tabs rather than being duplicated or dropped from
+Advanced — noted directly in the tab-hint paragraph so this isn't a silent "why does Advanced still
+ask me to sign" surprise for whoever reads the page next.
+
+**Built:**
+- `auditor-gui/public/page.js` — added `parseRecordId(recordId)` (the one real parser for the
+  `task:<id>`/`members:<id>`/`project:info` namespace, exported) and
+  `AuditorPage.lookupRecordWithSeed({ seed, nonce, recordId, proofTaskId })` — parses the raw ID
+  then runs through the EXACT same `_signAndCompare` every other entry point already uses (no
+  second comparator implementation). `app.js`'s pre-existing `loadRecordIdIntoForm` (the "click a
+  listed record to load it" convenience) was refactored to call the same `parseRecordId` instead of
+  its own inline parsing — one parser, not two drifting ones.
+- `auditor-gui/public/index.html` — added `.view-tabs` (`#tab-guided`/`#tab-advanced`) and a
+  tab-hint paragraph (byte-for-byte structural mirror of vendor-console's own, text adapted for the
+  signing-requirement difference above); wrapped the existing "Compare a record" section in
+  `#guided-view`; kept the Identity section outside both panels (shared, not duplicated, per the
+  reasoning above); added a new `#advanced-view` panel with one `Record ID` input + a `Proof task
+  ID` input (only needed for `members:*`/`project:info`) + a `Look up record` button + result div.
+- `auditor-gui/public/app.js` — `showView()` tab-switch handler, byte-for-byte the same shape as
+  vendor-console/public/app.js's own; a `#lookup-btn` click handler calling
+  `AuditorPage.lookupRecordWithSeed` and rendering via the EXISTING `renderCompareResult` (not a
+  second renderer) — reads the shared `#compare-seed`/`#compare-nonce` fields from the Identity
+  section rather than duplicating seed/nonce inputs into the Advanced panel.
+- `auditor-gui/public/style.css` — `.view-tabs`/`.view-tab`/`.view-tab.active`/`.tab-hint`, same
+  rule shapes as vendor-console's own block, colors kept as auditor-gui's existing blue accent
+  (`#1b5e8a`) rather than copying vendor's green — the one deliberate, cosmetic-only deviation from
+  "byte-for-byte mirror."
+- **No `auditor-gui/server.js` change needed** — unlike vendor-console (which needed a new proxy
+  route for segment lookups), this GUI's existing `proxyAudit()` is already a generic forward for
+  any `POST /api/audit/*`, so the Advanced panel's raw-ID lookup needed zero new server-side
+  surface. Confirms the task brief's "reuse existing data paths... unless something is genuinely
+  missing" — here, nothing was missing.
+- `tests/lib/spawn-gui.mjs` — widened `spawnGui()` to accept an optional `apiBase` (mirrors
+  `spawn-vendor-console.mjs`'s own shape) plus a `getOutput()` accessor. `tests/task2-e2e.mjs` has
+  carried its own ad hoc `spawnGuiWithApiBase` for exactly this reason since Task 2, with a comment
+  explicitly declining to widen this shared helper "for a single caller" — tonight's new e2e test
+  below is a second real caller, which is exactly the condition that comment named as the trigger to
+  stop declining. Did not touch `task2-e2e.mjs`'s own copy (out of scope, still works unmodified,
+  confirmed below) — a future cleanup could repoint it at the now-shared helper, not done here.
+
+**New test, `tests/auditor-gui-advanced-panel-e2e.mjs`, mirroring `vendor-console-advanced-panel-
+e2e.mjs`'s own structure — 17/17 passed, against a real, disposable, cold-started stack (no
+mocks):**
+- Deploys a fresh contract, bootstraps ADMIN, onboards one real AUDITOR (via `POST /api/roles`,
+  `signOnboard`, same primitive `tests/task2-e2e.mjs` already uses — simpler than the HR
+  propose/approve two-step for a single test identity), adds one real CONTRACTOR, submits one real
+  task.
+- Static-shape check: `index.html` ships `tab-guided`/`tab-advanced`/`guided-view`/`advanced-view`/
+  `lookup-record-id`/`lookup-btn` — same substitute-for-a-real-browser-click-through this repo's
+  other UI tests already use (neither Playwright nor Puppeteer is installed here).
+- `AuditorPage.lookupRecordWithSeed({ seed, nonce, recordId: 'task:<id>' })` — the exact function
+  the Advanced tab's button calls, loaded as the real `public/page.js` served by a real running
+  `auditor-gui` instance over real HTTP (not a copy) — retrieves the real, on-chain-verified record
+  given ONLY the raw record ID, no kind selector touched.
+- **The actual point of this test, not just "it returns something":** that same lookup's result is
+  asserted byte-for-byte identical (after stripping the `signer` field, which differs only because
+  one call passes a label and the other doesn't) to the Guided tab's own `compareRecordWithSeed` for
+  the identical record — proving Advanced is a second ENTRY POINT into the one real comparator, not
+  a second comparator that could silently drift from the first.
+- An unrecognized record-ID shape (`not-a-real-namespace:whatever`) returns a clean `ok:false`, not
+  a crash or an unhandled rejection.
+- Zero-key-custody check (same discipline as every other browser-signing-path test in this repo):
+  auditor-gui's own stdout/stderr contains no seed substring.
+
+**Regression check — reran the pre-existing tests unmodified:**
+- `tests/task2-e2e.mjs` (the one existing fully-disposable e2e test that already exercises this
+  GUI's comparator path end to end) — **11/11 passed**, no regression to the browser-signed
+  comparator flow, the zero-key-custody guarantee, or the independent on-chain-commitment recompute.
+- `tests/golden-vectors.mjs` (the other real caller of the now-widened `spawn-gui.mjs` helper, via
+  its own `spawnGui({ port })` call with `apiBase` omitted) — **69/69 passed**, confirming the
+  widened signature's default (`apiBase` optional, `undefined` when omitted) didn't change that
+  caller's behavior.
+
+**A real, pre-existing, out-of-scope finding, flagged not silently fixed:** `git status` before
+committing showed `pipeline-audit-contract/package-lock.json` already modified (three `license`
+fields flipped `"ISC"`/`"Apache-2.0"` → `"MIT"` for the `api-server`/`contract`/`counter-cli`
+workspaces) — present before this session touched anything, not caused by any command this task
+ran (nothing here runs `npm install`), and `package.json` itself is untouched. Per CLAUDE.md's
+"package.json modifications (require approval)" rule, left this file unstaged and did not
+investigate further — a human should look at where this drift came from before it's either
+committed or reverted.
+
+**What's NOT done,** not silently dropped: no real-browser (Playwright/Puppeteer) screenshot/click
+capture of the tab switch itself — same tooling gap the vendor-console entry above already flagged,
+still true tonight. Did not wire the Advanced panel's raw-ID lookup into `site-actions.js`/
+`agent-manifest.json` — same as vendor-console's `lookupSegment`, this is a human-UI-only bolt-on,
+not a new agent capability (consistent with "look like its sibling"). Did not repoint
+`task2-e2e.mjs`'s own `spawnGuiWithApiBase` at the newly-widened shared helper (flagged above, left
+for a future cleanup). Did not touch BACKLOG.md's own heading/tag text (one-task-per-night, "human
+moves headings to Done" convention) — flagging that **this task's own done condition (switch into
+Advanced, type a real record ID, see its real audit/compare result, switch back — verified against
+a real cold-started stack with a real seeded task) is met and directly demonstrated above**, same
+shape as the vendor-console sibling's own done condition.

@@ -23,7 +23,7 @@
 // deriveKeypairFromSeed/keyIdFor are still imported directly here only for the
 // identity-preview UI, which has no business-logic outcome to keep in sync.
 import { deriveKeypairFromSeed, keyIdFor } from './signing-browser.js';
-import { AuditorPage } from './page.js';
+import { AuditorPage, parseRecordId } from './page.js';
 
 function toHex(bytesOrBigints) {
     return Array.from(bytesOrBigints)
@@ -168,6 +168,29 @@ async function loadContractStatus() {
 
 loadWallets();
 loadContractStatus();
+
+// ---- View tabs: Guided audit <-> Advanced lookup ----
+//
+// Bolt-on, per BACKLOG.md's advanced-panel task (human decision, 2026-12-19) --
+// mirrors vendor-console/public/app.js's own showView() exactly: pure show/hide, no
+// routing/history, both panels' DOM and JS listeners exist the whole time.
+const tabGuided = document.getElementById('tab-guided');
+const tabAdvanced = document.getElementById('tab-advanced');
+const viewGuided = document.getElementById('guided-view');
+const viewAdvanced = document.getElementById('advanced-view');
+
+function showView(which) {
+    const guided = which === 'guided';
+    viewGuided.hidden = !guided;
+    viewAdvanced.hidden = guided;
+    tabGuided.classList.toggle('active', guided);
+    tabAdvanced.classList.toggle('active', !guided);
+    tabGuided.setAttribute('aria-selected', String(guided));
+    tabAdvanced.setAttribute('aria-selected', String(!guided));
+}
+tabGuided.addEventListener('click', () => showView('guided'));
+tabAdvanced.addEventListener('click', () => showView('advanced'));
+showView('guided');
 
 // ---- Compare a record against the chain ----
 //
@@ -320,20 +343,47 @@ document.getElementById('list-records-btn').addEventListener('click', async () =
 });
 
 // recordId namespace (api-server/server.js: taskContentRecordId/
-// memberContentRecordId/projectInfoRecordId) is "task:<id>",
-// "members:<id>", or the literal singleton "project:info" -- parsed back
-// into this form's kind+id fields so clicking a row is a one-click "load
-// this record," not a second place to re-type an id.
+// memberContentRecordId/projectInfoRecordId) is "task:<id>", "members:<id>", or the
+// literal singleton "project:info" -- parsed via page.js's parseRecordId (the one
+// real parser, shared with the Advanced tab's lookupRecordWithSeed) back into this
+// form's kind+id fields so clicking a row is a one-click "load this record," not a
+// second place to re-type an id.
 function loadRecordIdIntoForm(recordId) {
+    const parsed = parseRecordId(recordId);
+    if (!parsed) return;
     const kindSelect = document.getElementById('record-kind');
-    if (recordId === 'project:info') {
-        kindSelect.value = 'project-info';
-    } else if (recordId.startsWith('task:')) {
-        kindSelect.value = 'task';
-        document.getElementById('record-task-id').value = recordId.slice('task:'.length);
-    } else if (recordId.startsWith('members:')) {
-        kindSelect.value = 'member';
-        document.getElementById('record-identity-hash').value = recordId.slice('members:'.length);
-    }
+    kindSelect.value = parsed.kind;
+    if (parsed.kind === 'task') document.getElementById('record-task-id').value = parsed.taskId;
+    if (parsed.kind === 'member') document.getElementById('record-identity-hash').value = parsed.identityHash;
     updateRecordKindFields();
 }
+
+// ---- Advanced tab: look up one record directly by its raw recordId ----
+//
+// Goes through page.js's AuditorPage.lookupRecordWithSeed -- same "page and agent
+// call the one real implementation" rule every other action on this page follows --
+// rather than re-parsing/re-comparing here. Reuses the Identity section's own
+// #compare-seed/#compare-nonce fields (shared across both tabs, since every
+// /api/audit/* read needs a real AUDITOR-signed proof regardless of which tab is
+// reading it -- unlike vendor-console's advanced lookup, there's no unsigned path).
+document.getElementById('lookup-btn').addEventListener('click', async () => {
+    const recordId = document.getElementById('lookup-record-id').value.trim();
+    const proofTaskId = document.getElementById('lookup-proof-task-id').value.trim();
+    const seed = document.getElementById('compare-seed').value.trim();
+    const nonce = document.getElementById('compare-nonce').value.trim();
+    const el = document.getElementById('lookup-result');
+
+    if (!seed || !nonce) { el.textContent = 'Signer seed and nonce are both required (pick a wallet in the Identity section above).'; return; }
+    if (!recordId) { el.textContent = 'Enter a record ID.'; return; }
+
+    el.textContent = 'Signing locally...';
+    let receipt;
+    try {
+        receipt = await AuditorPage.lookupRecordWithSeed({ seed, nonce, recordId, proofTaskId });
+    } catch (err) {
+        el.textContent = `Signing failed: ${err.message}`;
+        return;
+    }
+    if (!receipt.ok) { renderError(el, 400, { error: receipt.reason }); return; }
+    renderCompareResult(el, receipt);
+});

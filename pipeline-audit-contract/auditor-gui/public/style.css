@@ -82,6 +82,30 @@ select {
     font-size: 1rem;
 }
 
+/* BACKLOG.md "Auditor-gui -- bolt an advanced/granular lookup panel" (2026-12-19) --
+   byte-for-byte the same block as vendor-console/public/style.css's own, since this
+   task mirrors that sibling's tab mechanism exactly. */
+.view-tabs {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+.view-tab {
+    margin: 0;
+    padding: 0.5rem 1rem;
+    border: 1px solid #ccc;
+    border-radius: 6px 6px 0 0;
+    background: #f0f0f0;
+    color: #444;
+    font-weight: 600;
+}
+.view-tab.active {
+    background: #fff;
+    border-bottom-color: #fff;
+    color: #1b5e8a;
+}
+.tab-hint { margin-top: 0; margin-bottom: 1.25rem; }
+
 .role-pill {
     display: inline-block;
     padding: 0.1rem 0.5rem;

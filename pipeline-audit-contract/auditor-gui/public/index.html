@@ -38,15 +38,32 @@
 </header>
 
 <main>
+  <div class="view-tabs" role="tablist">
+    <button type="button" id="tab-guided" class="view-tab" role="tab" aria-selected="true" aria-controls="guided-view">Guided audit</button>
+    <button type="button" id="tab-advanced" class="view-tab" role="tab" aria-selected="false" aria-controls="advanced-view">Advanced lookup</button>
+  </div>
+  <p class="hint tab-hint">
+    Human decision, 2026-12-19: one page with a bolt-on advanced panel, mirroring the
+    vendor-console sibling task, not a second site. <strong>Guided audit</strong> is
+    the record-kind-select-then-fill-the-right-fields flow below.
+    <strong>Advanced lookup</strong> bypasses the kind selector entirely -- type the
+    exact record ID (<code>task:&lt;taskId&gt;</code>, <code>members:&lt;identityHash&gt;</code>,
+    or the literal <code>project:info</code>) and it parses and dispatches to the
+    same <code>/api/audit/*</code> route itself, for an auditor who already knows
+    which record they want. Every <code>/api/audit/*</code> read still requires a
+    real on-chain proof of <code>Role.AUDITOR</code>, so the Identity section below is
+    shared by both tabs -- unlike vendor-console's advanced lookup, this one can't drop
+    signing (there is no unauthenticated read path for audit records).
+  </p>
+
   <section>
     <h2>Identity: act as…</h2>
     <p class="hint">
-      Every comparison below still requires a real on-chain proof of
-      <code>Role.AUDITOR</code> (the same gate
-      <code>discloseTaskDetails</code> already enforces — see
-      api-server/server.js's own comment on <code>/api/audit/*</code>), so
-      a signer is still required even though this view is otherwise
-      read-only. Pick one of the configured test wallets
+      Every comparison below (Guided or Advanced) still requires a real on-chain proof
+      of <code>Role.AUDITOR</code> (the same gate <code>discloseTaskDetails</code>
+      already enforces — see api-server/server.js's own comment on
+      <code>/api/audit/*</code>), so a signer is still required even though this view
+      is otherwise read-only. Pick one of the configured test wallets
       (<code>wallets/*.env</code>) to drop its seed into the signer field
       below — a presenter can switch who they're acting as live, with no
       copy/paste. The keyId shown is computed entirely in this browser tab
@@ -58,43 +75,65 @@
     <div id="wallet-identity" class="result"></div>
   </section>
 
-  <section>
-    <h2>Compare a record against the chain</h2>
-    <p class="hint">
-      "Record" means one row in the Task 29a content store — a task's
-      private details, one member's access grant, or the project-info
-      singleton. Pulls the full version history (so "per-version salts" is
-      literal, not just the latest) plus this server's own
-      recompute-and-compare of the CURRENT version against the live chain,
-      and any <a href="#reconciliation-note">background reconciliation</a>
-      verdict already on file for it.
-    </p>
-    <label>Record kind
-      <select id="record-kind">
-        <option value="task" selected>Task (private details)</option>
-        <option value="member">Project member access</option>
-        <option value="project-info">Project info</option>
-      </select>
-    </label>
-    <label id="task-id-field">Task ID <input id="record-task-id" placeholder="e.g. gui-probe-task-3"></label>
-    <label id="identity-hash-field" style="display:none">Member identity hash (hex) <input id="record-identity-hash" placeholder="hex keyId of the member"></label>
-    <label id="proof-task-id-field" style="display:none">
-      Proof task ID
-      <input id="record-proof-task-id" placeholder="any existing taskId, used only to prove Role.AUDITOR">
-    </label>
-    <p id="proof-task-id-hint" class="hint" style="display:none">
-      No on-chain <code>Role.AUDITOR</code> gate exists yet for
-      member/project-info records specifically (see api-server/server.js's
-      comment) — any taskId that already exists is used as a stand-in
-      proof anchor. Doesn't need to relate to the record you're comparing.
-    </p>
-    <label>Signer seed <input id="compare-seed" placeholder="pick a wallet above, or paste a seed"></label>
-    <label>Nonce <input id="compare-nonce" type="number" min="1" value="1"></label>
-    <button id="compare-btn">Compare</button>
-    <button id="list-records-btn">List all known records</button>
-    <div id="records-list" class="result"></div>
-    <div id="compare-result" class="result"></div>
-  </section>
+  <div id="guided-view" class="view-panel" role="tabpanel" aria-labelledby="tab-guided">
+    <section>
+      <h2>Compare a record against the chain</h2>
+      <p class="hint">
+        "Record" means one row in the Task 29a content store — a task's
+        private details, one member's access grant, or the project-info
+        singleton. Pulls the full version history (so "per-version salts" is
+        literal, not just the latest) plus this server's own
+        recompute-and-compare of the CURRENT version against the live chain,
+        and any <a href="#reconciliation-note">background reconciliation</a>
+        verdict already on file for it.
+      </p>
+      <label>Record kind
+        <select id="record-kind">
+          <option value="task" selected>Task (private details)</option>
+          <option value="member">Project member access</option>
+          <option value="project-info">Project info</option>
+        </select>
+      </label>
+      <label id="task-id-field">Task ID <input id="record-task-id" placeholder="e.g. gui-probe-task-3"></label>
+      <label id="identity-hash-field" style="display:none">Member identity hash (hex) <input id="record-identity-hash" placeholder="hex keyId of the member"></label>
+      <label id="proof-task-id-field" style="display:none">
+        Proof task ID
+        <input id="record-proof-task-id" placeholder="any existing taskId, used only to prove Role.AUDITOR">
+      </label>
+      <p id="proof-task-id-hint" class="hint" style="display:none">
+        No on-chain <code>Role.AUDITOR</code> gate exists yet for
+        member/project-info records specifically (see api-server/server.js's
+        comment) — any taskId that already exists is used as a stand-in
+        proof anchor. Doesn't need to relate to the record you're comparing.
+      </p>
+      <label>Signer seed <input id="compare-seed" placeholder="pick a wallet above, or paste a seed"></label>
+      <label>Nonce <input id="compare-nonce" type="number" min="1" value="1"></label>
+      <button id="compare-btn">Compare</button>
+      <button id="list-records-btn">List all known records</button>
+      <div id="records-list" class="result"></div>
+      <div id="compare-result" class="result"></div>
+    </section>
+  </div>
+
+  <div id="advanced-view" class="view-panel" role="tabpanel" aria-labelledby="tab-advanced" hidden>
+    <section>
+      <h2>Advanced: look up a record directly by ID</h2>
+      <p class="hint">
+        Bypasses the record-kind selector above entirely — type the exact record ID
+        (api-server/server.js's own namespace: <code>task:&lt;taskId&gt;</code>,
+        <code>members:&lt;identityHash&gt;</code>, or the literal singleton
+        <code>project:info</code>) and this parses it itself, then runs through the
+        exact same comparator as the Guided tab's Compare button — no second
+        implementation. Uses the signer seed/nonce from the Identity section above
+        (same signer, either tab). Member/project-info lookups still need a proof
+        task ID — any existing task ID works, same as the Guided tab.
+      </p>
+      <label>Record ID <input id="lookup-record-id" placeholder="e.g. task:VALLEYX-01, members:&lt;hex&gt;, or project:info"></label>
+      <label id="lookup-proof-task-id-field">Proof task ID <input id="lookup-proof-task-id" placeholder="any existing taskId -- only needed for members:*/project:info lookups"></label>
+      <button id="lookup-btn">Look up record</button>
+      <div id="lookup-result" class="result"></div>
+    </section>
+  </div>
 
   <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
     <h2 id="assistant-heading">Ask the Auditor Console assistant</h2>
