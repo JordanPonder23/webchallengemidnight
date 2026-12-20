@@ -45,6 +45,18 @@ jobs:
           npm run build
           npm run test
 
+      # pipeline2.compact is the contract this app actually runs on
+      # (api-server/auditor-gui/vendor-console all consume its compiled
+      # output) but isn't wired into the "compact"/"build"/"test" npm
+      # scripts above, which still target the original template contract.
+      # This step is a minimal compile-only safety net so a future
+      # breaking change to the real contract fails CI instead of going
+      # unnoticed -- not a substitute for a real test suite, which is
+      # tracked separately in BACKLOG.md.
+      - name: Compile pipeline2.compact (real contract, compile check only)
+        working-directory: contract
+        run: compact compile --skip-zk src/pipeline2.compact /tmp/pipeline2-ci-check
+
       - name: Compile counter-cli
         working-directory: counter-cli
         run: |

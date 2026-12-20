@@ -85,6 +85,22 @@ full run), storyboard beats each ≤30s, committed.
 - Cost model refinement beyond citing the existing measured numbers in the writeups.
 - Any redesign of the contract's signature scheme — it is done, verified, and load-bearing; this fork
   wraps it, it does not reopen it.
+- **Real test suite for `pipeline2.compact`'s circuits** (2026-12-19): CI only compiles/tests the
+  original template contract (`pipeline.compact` + `counter.test.ts`); `pipeline2.compact` — the
+  contract the app actually runs on — had zero CI coverage until a compile-only check was added
+  (see `.github/workflows/ci.yaml`, "Compile pipeline2.compact"). A real test suite (simulator +
+  witness mocks exercising `verifySchnorrEq`, onboarding, task submission, etc.) is real engineering
+  value but not a judged line item for this contest — don't let it compete with the agentic-chain
+  work above for time.
+- **`@midnight-ntwrk/compact-runtime` version mismatch** (2026-12-19): `contract/package.json` /
+  `package-lock.json` lock runtime `0.16.0`, but the installed compiler's output needs `0.21.0`
+  (`CompactError: Version mismatch` if you run `npm run compact && npm test` as-is). Found while
+  verifying the `ecMul` scalar-type fix in `pipeline2.compact`. Not fixed — bumping a locked
+  dependency needs its own explicit approval (CLAUDE.md blocks `package.json` edits by default).
+- **README.md is still the unmodified `example-counter` template README** (2026-12-19): describes
+  "Counter DApp" / `example-counter/` tree structure, no mention of the real pipeline-audit product.
+  Cosmetic, not contest-blocking, but worth a pass before the submission's public URL goes out if
+  anyone judges the repo directly.
 
 ## Done / retired tasks
 
