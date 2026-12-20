@@ -28,50 +28,72 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ---
 
-## Task: Browser runtime — run the agent network in the page
+## Task: Vendor-console — bolt an advanced/granular lookup panel onto the existing UI
 
-[UNBLOCKED 2026-12-16/17 — the descriptor task (below, Done) is merged; this was purely a
-sequencing gate. Human go-ahead for the full chain (this task included) already given 2026-12-14;
-do not re-ask. This is the hardest task — if you hit the 90-minute timeout mid-flight, commit
-working intermediate state with a clear NOTES.md continuation plan; the next night's run should be
-able to resume. Note for whoever picks this up: the descriptor's own README/NOTES.md entry flags
-two real gaps relative to this task's own text — no `disclose_task` capability and no
-"Orchestrator" agent exist in the published networks (both are deliberate prior decisions, not
-oversights; see `agent-network-descriptor/capabilities.config.mjs`'s header comment before assuming
-either should exist) — so "instantiates the agents from the descriptor" means the two real,
-single-front-man networks that actually exist today, not a three-agent network this task should
-invent.]
+Add a second, more detailed view to the EXISTING vendor-console UI — not a separate site or a
+second interface. Human decision, 2026-12-19: one page with a bolt-on "advanced" panel beats two
+full interfaces, since a judge who wants to check a specific record can still do it, for a fraction
+of the build cost. The advanced panel lets someone type in a specific task ID (or segment ID, once
+that lookup exists) and see the real on-chain record and status directly, alongside the existing
+friendly guided submission flow — a toggle or tab, not a navigation away from the page. Reuse
+existing data paths (`GET /api/tasks/:taskId`, the content-store reads the page already has access
+to via its server) rather than inventing new API surface unless something is genuinely missing for
+this.
 
-Wrap the existing browser-side signing machinery (import map, compiled contract WASM, compact
-runtime — already proven in vendor-console and auditor-gui) into the runtime file the spec requires:
-an entry point that loads in a plain browser page, instantiates the agents from the descriptor
-through the identity adapter, and exposes the interaction interface — human-usable (a minimal agent
-playground panel: pick agent, invoke capability, show digest/signature/settlement outcome) and
-machine-usable (the same operations callable by another agent/site). Reuse the optimistic
-pending→settled reconciliation pattern so the UI never dead-ends during ~20-30s settlement. Add the
-optional LLM-provider/key configuration panel (keys stay in the browser, never server-side —
-consistent with the existing no-server-keys rule).
+Done condition: from the existing vendor-console page, a visitor can switch into the advanced view,
+type in a real task ID, see its real record, and switch back — verified against a real cold-started
+stack with at least one real seeded task, not mocked. Committed.
 
-Done condition: a single browser page, cold-started per NOTES.md, where a human drives an agent
-capability end-to-end through the real chain path, plus a scripted browser test (the suite already
-loads real WASM over HTTP — follow that pattern). Committed.
+## Task: Auditor-gui — bolt an advanced/granular lookup panel onto the existing UI
 
-## Task: Demo seed + storyboard — make the two-minute video trivial to shoot
+Mirror the vendor-console task above for the auditor role: add an advanced panel to the existing
+auditor-gui where someone can type in a specific record ID and pull its audit/compare result
+directly, alongside the existing guided audit flow. Same decision, same reasoning as the
+vendor-console task — read that task first, this one should look like its sibling, not a
+reinvention.
 
-[BLOCKED until the runtime task is merged.]
+Done condition: same shape as the vendor-console task above, verified against the same real stack.
+Committed.
 
-Produce a `demo/` directory: a deterministic seed script that creates the cast (admin, vendor agent
-persona, auditor), settles one real attested submission on-chain, and primes one tampered record;
-and DEMO-STORYBOARD.md scripting the two-minute arc in beats — (1) agent submits a signed task
-report through the browser runtime (show the digest/signature, name the identity binding);
-(2) auditor agent independently re-verifies via the audit surface (ZK verification, no content
-exposed); (3) the tamper: corruption detected by reconciliation against the on-chain commitment;
-(4) close on the thesis in one sentence. Every beat must reference real UI you built, with the exact
-clicks. Handle the ~22s settlement latency in the storyboard: pre-settle state so the camera never
-waits on a spinner.
+## Task: Deployment — verify against the real Preview network, finish a copy-paste VPS runbook
 
-Done condition: seed script reproduces the cast deterministically from a cold stack (verify with one
-full run), storyboard beats each ≤30s, committed.
+No VPS exists yet (human decision 2026-12-19 — deliberately deferred to a later session). Do NOT
+attempt to provision a server, buy a domain, or do anything needing real-world credentials this
+task doesn't already have — that is explicitly out of scope tonight, not an oversight to fix.
+
+What IS real, achievable work without a live server: point the already-working local stack at the
+real Midnight **Preview** testnet (`rpc.preview.midnight.network`, `indexer.preview.midnight.network`
+— both confirmed live in DEPLOYMENT-PLAN.md §3.2) instead of local devnet, and run one real
+deploy→submitTask→audit cycle against it — converting "dry-run tested locally" into "verified
+against the actual target network" before a VPS is even in the picture. Also re-read
+DEPLOYMENT-PLAN.md §1-§5 (hosting, Caddy reverse-proxy config, env vars, systemd units) against
+current code and consolidate it into one copy-paste-ready runbook a human can execute on a fresh VPS
+in minutes — don't assume it's still accurate, re-verify each specific (ports, env var names,
+file paths) against the real files, the same discipline every prior entry in this file has used.
+
+Done condition: one real deploy+submitTask+audit cycle completed against Preview (not local
+devnet), exact commands and responses logged in NOTES.md; the consolidated runbook committed.
+
+## Task: Run the official conformance script locally and fix what it finds
+
+A copy of the official `cognizant-ai-labs/agentic-web` repo is already fetched for you at
+`/home/claudekaren/projects/openAgenticWebChallenge/agentic-web-conformance/` (sibling to this
+repo, outside any worktree) — use that path directly. Do NOT attempt `git clone`/`git fetch` to get
+your own copy; both are denied at your tool layer regardless of target, and will simply fail.
+
+Start vendor-console and/or auditor-gui fresh (cold-started, per this file's standing rule), then
+run `node /home/claudekaren/projects/openAgenticWebChallenge/agentic-web-conformance/conformance/check_site.mjs http://localhost:<port>/ --local-site`
+against each. Read `agentic-web-conformance/conformance/README.md` first — in particular its own
+safety note: the check calls real agent actions with made-up values, including ones marked
+irreversible, so run it against a freshly-seeded/disposable instance, never anything worth keeping.
+If Chrome/Chromium isn't installed on this machine, the page-check half can't run — check for it
+(`which chromium` / `which google-chrome` / the `CHROME` env var) and fall back to `--files-only`
+for the file-check half rather than failing the whole task; log clearly in NOTES.md which half ran.
+Fix whatever it reports as a real FAIL (not a WARN/INFO) if the fix is small and obviously correct;
+log anything bigger as a finding rather than guessing a fix under time pressure.
+
+Done condition: a conformance report (use `--json`) committed for at least one site, either passing
+or with every FAIL explained and either fixed or logged as a known gap in NOTES.md. Committed.
 
 ---
 
@@ -104,6 +126,24 @@ full run), storyboard beats each ≤30s, committed.
 
 ## Done / retired tasks
 
+- **Browser runtime (agent playground)** — done 2026-12-16/17, merged into main 2026-12-19. See
+  `pipeline-audit-contract/agent-playground/` (`README.md` for design/scope) and NOTES.md's
+  2026-12-16/17 entry for the full writeup. Wraps `identity-adapter/` into an in-page runtime for
+  both real published networks (`pipeline_vendor_assistant`, `pipeline_auditor_assistant`) —
+  deliberately did not invent a third network or an Orchestrator agent, since neither exists in
+  either manifest by prior deliberate decision. `tests/agent-playground-e2e.mjs`: 17/17 passed
+  against a cold-started real stack — two freshly-generated agent identities onboarded end-to-end
+  (HR proposes, ADMIN approves) as CONTRACTOR and AUDITOR respectively, one submits a real signed
+  task, the other independently audits it, a third never-onboarded identity gets a clean
+  `ok:false` rather than a crash. Existing `agent-network-descriptor` drift check and its 46/46
+  spec tests still passed clean after this work (purely additive, 0 deletions).
+- **Demo seed + storyboard** — done 2026-12-16/17, merged into main 2026-12-19. See
+  `pipeline-audit-contract/demo/` (`seed-demo-cast.mjs`, `verify-demo-seed.mjs`,
+  `DEMO-STORYBOARD.md`). Deterministic cast (admin, vendor persona, auditor), settles one real
+  attested submission plus one secretly-tampered record, two-minute shot-by-shot script already
+  timed to beats ≤30s. **Not yet re-verified against a live deployment** — the demo servers used
+  for the original verification aren't currently running; re-seed/re-verify before filming, once
+  the deployment task below has made progress.
 - **Deployment spike** — done 2026-12-10, re-verified with zero drift 2026-12-15 and again
   2026-12-16/17 (this third pass additionally exercised the supervisor script's actual crash-
   recovery branch against a genuine indexer crash-loop, not just its healthy-path branch — see
