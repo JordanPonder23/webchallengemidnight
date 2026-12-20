@@ -20,7 +20,8 @@ open source — the best ideas become part of the foundation everyone builds on 
 ## Timeline and logistics
 
 - **Submit on Devpost before January 11, 2027 at 16:00 UTC.**
-- Register for the hackathon on the challenge page first.
+- Register for the hackathon on the challenge page first. **Status 2026-12-20: not yet
+  registered** — do this before anything else, it's free and blocks submission.
 - Cash prizes: $10,000 total pool ($5,000 first, $3,000 second, $2,000 third per public
   announcements), plus Mozilla Otari credits/swag/promotion.
 - First 100 hackathon registrants reportedly get free Otari credits; Otari devs answer in
@@ -97,7 +98,11 @@ does the team show genuine understanding of the problem space?
 - [ ] Text description written (lead with the thesis)
 - [ ] Video <2 min, YouTube public, human-explained, browser footage, no copyrighted audio
 - [ ] Screenshots taken
-- [ ] Otari used? → account email + one problem/improvement sentence (decide early whether
-      we use Otari at all — if not, items 9–10 don't apply)
+- [ ] Otari used? → account email + one problem/improvement sentence. **Decided 2026-12-20: yes,
+      demo the real "Connect with Otari" sign-in in the video** (already wired, see
+      `vendor-console/public/runtime/otari-connect.js`) — items 9-10 DO apply; have the account
+      email and the problem-sentence ready before filling the submission form.
 - [ ] Community tools linked in submission (see BACKLOG task: community writeups)
-- [ ] All code public/open source (license present — pick one, e.g. Apache-2.0 or MIT)
+- [x] All code public/open source (license present — root `LICENSE` added 2026-12-20, MIT,
+      matching `package.json`; repo confirmed public at
+      `github.com/JordanPonder23/webchallengemidnight`)

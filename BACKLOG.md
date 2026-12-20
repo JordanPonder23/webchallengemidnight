@@ -38,26 +38,50 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ---
 
-## Task: [REQUIRES-GO-AHEAD] Ledger-9 / Preview SDK migration
+## Task: [BLOCKED] VPS deployment — execute DEPLOYMENT-PLAN.md §9 on a real box
 
-Deliberately tagged — do NOT dispatch to the unattended overnight loop without an explicit human
-untag. Found 2026-12-19/20 (see NOTES.md same date, "Deployment" entry): the real Midnight Preview
-testnet relaunched on ledger 9 (2026-11-07); this repo is pinned to ledger-8-generation packages
-(`@midnight-ntwrk/wallet-sdk@^1.1.0`, `@midnight-ntwrk/midnight-js@^4.1.1`,
-`@midnight-ntwrk/ledger-v8@^8.1.1`, Compact toolchain `0.31.0`) under the old `@midnight-ntwrk`
-scope. The ledger-9-compatible stack lives under a different, non-hyphenated npm scope entirely
-(`@midnightntwrk/wallet-sdk@2.0.1`, `@midnightntwrk/midnight-js@6.0.0`) — a migration, not a
-version bump. Forcing a recompile with a newer Compact toolchain can change a circuit's verifier
-key for an already-deployed contract (Midnight's own support-matrix docs say so directly), which is
-exactly the kind of signature-scheme-adjacent risk this file's "never reopen the signature scheme"
-rule exists to prevent an unattended session from taking blind. Needs a human to scope: new
-toolchain version, new wallet-sdk/midnight-js majors, almost certainly new local devnet node/
-indexer/proof-server images too (current `midnight-node:0.22.3`/`indexer-standalone:4.0.1` pins
-are the ledger-8 side of this same split). Also note `compact` itself has since moved to 0.37.0
-(0.36.1 was current as of the 2026-12-19/20 session) — re-check the latest before scoping.
+Blocked on human infra, not a research question: no VPS/domain exists yet (human decision
+2026-12-20 — provisioning one is in progress). This is the critical-path item for the submission's
+own checklist ("Public URL live, HTTPS, stable" — CHALLENGE-REQS.md) — nothing else (video footage
+"running in a browser," re-verified public conformance, screenshots) can happen until this is live.
 
-Done condition: human untags this heading once scoped, or decides it's out of hackathon scope
-(deadline is 2027-01-11) and moves it to "Parked ideas" instead.
+Once a VPS + two DNS records (one per GUI, see §9.6) exist, untag and execute DEPLOYMENT-PLAN.md
+§9.1–§9.8 verbatim (prerequisites → rsync the full source tree, not the `dist/release/` bundle,
+per §9.2's own corrected note → `npm install` → bring up the Midnight stack → start the three Node
+processes with `HOST=127.0.0.1` set explicitly → Caddy reverse proxy + auto-TLS → verify). Re-run
+the official conformance script (`agentic-web-conformance/conformance/check_site.mjs`) against the
+real public HTTPS URLs, not just localhost, once live — CORS/public-GET behavior was only proven
+locally so far. Re-seed demo data (`scripts/seed-demo.mjs`) on the fresh public deploy once up.
+
+Done condition: both GUIs reachable over public HTTPS, `/api/debug/*` confirmed 404 (DEBUG_MODE
+off), a fresh conformance run against the real public URL is clean, demo data seeded.
+
+## Task: Root README.md — write a real description of this product
+
+Promoted from "Parked ideas" 2026-12-20, now that the repo is public and pushed — judges reading
+CHALLENGE-REQS.md's "Design"/"Quality of idea" criteria will click into the GitHub repo directly.
+Currently the root `README.md` is still bare outline prose ("Overview — one paragraph: what this
+PoC is..."), never actually filled in — confirmed 2026-12-20. Should describe: what this fork is
+(pipeline-integrity audit platform re-framed as an open agentic website), the privacy mechanic
+(selective disclosure via Midnight), how to run it locally (`midnight-local-dev` + `pipeline-audit-
+contract`), and a pointer to `community/README.md`'s writeups. `PROJECTCONTEXT.md` already has the
+real framing to draw from — this is an edit/consolidation job, not new research.
+
+Done condition: root README.md describes the real product, not the `example-counter` template;
+local setup steps re-verified against current code, not copied from the stale existing prose.
+
+## Task: `cost-model.md` — fix the DUST unit-conversion error
+
+Small, mechanical, flagged 2026-11-29 in `docs/midnight-context/03-api-changelog.md` (shared
+context, confirmed accessible at `/home/claudekaren/projects/docs/midnight-context/` — see this
+file's own Operating notes above) but never applied to this repo: `cost-model.md`'s "≈0.0003 DUST
+per call" figures used `SPECKS_PER_DUST = 10^18`; the real value (confirmed via `midnightntwrk/
+midnight-ledger`'s `ledger/src/dust.rs` and official docs) is `10^15`. Real, devnet-observed figure
+is ≈0.287–0.316 DUST per contract call — 1000x higher than what's currently committed. Worth fixing
+before a technically-literate judge reads this doc and the numbers don't match reality.
+
+Done condition: `cost-model.md`'s DUST figures corrected and re-derived from the same real
+devnet-observed measurements already on file (not re-measured from scratch), source cited.
 
 ## Task: Auditor-gui — decide whether `website_list_records` should be marked `irreversible`
 
@@ -94,6 +118,18 @@ full suite still green.
 - Off-chain permissions / second private stack / standalone ZK machinery (§7b): explicitly parked by
   prior decision until a Preprod-equivalent milestone; the hackathon does not need it.
 - Testnet migration: only if the deployment spike proves local-devnet hosting is a non-starter.
+- **Ledger-9 / Preview SDK migration** (found 2026-12-19/20, parked by explicit human decision
+  2026-12-20): Preview relaunched on ledger 9 (2026-11-07); this repo is pinned to ledger-8
+  packages (`@midnight-ntwrk/wallet-sdk@^1.1.0`, `@midnight-ntwrk/midnight-js@^4.1.1`, Compact
+  toolchain `0.31.0`). The ledger-9-compatible stack lives under a different npm scope entirely
+  (`@midnightntwrk/*`, no hyphen) — a real migration, not a version bump, and a forced recompile
+  can change the deployed contract's verifier key (signature-scheme-adjacent risk, see the parked
+  "never redesign the signature scheme" entry above). CHALLENGE-REQS.md's actual spec/judging
+  criteria don't require a public blockchain testnet at all (confirmed by reading
+  `CHALLENGE-REQS.md` directly — "Midnight" doesn't appear in it), only a publicly reachable
+  *website*, which a VPS-hosted local devnet satisfies identically. Decision: stay on local devnet,
+  host it publicly instead (see the VPS deployment task above). Revisit only after submission, as
+  a pure stretch goal, not before.
 - Cost model refinement beyond citing the existing measured numbers in the writeups.
 - Any redesign of the contract's signature scheme — it is done, verified, and load-bearing; this fork
   wraps it, it does not reopen it.
@@ -109,10 +145,6 @@ full suite still green.
   (`CompactError: Version mismatch` if you run `npm run compact && npm test` as-is). Found while
   verifying the `ecMul` scalar-type fix in `pipeline2.compact`. Not fixed — bumping a locked
   dependency needs its own explicit approval (CLAUDE.md blocks `package.json` edits by default).
-- **README.md is still the unmodified `example-counter` template README** (2026-12-19): describes
-  "Counter DApp" / `example-counter/` tree structure, no mention of the real pipeline-audit product.
-  Cosmetic, not contest-blocking, but worth a pass before the submission's public URL goes out if
-  anyone judges the repo directly.
 
 ## Done / retired tasks
 
