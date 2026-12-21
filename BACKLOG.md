@@ -38,21 +38,6 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ---
 
-## Task: Auditor-gui — decide whether `website_list_records` should be marked `irreversible`
-
-Small, but a product/naming call, not a mechanical fix — found 2026-12-20 by the official
-conformance script (`conformance-reports/auditor-gui-2026-12-20.json`, `P4 page.asks`: WARN, not
-FAIL). `website_list_records` (`auditor-gui/public/site-actions.js` /
-`pipeline_auditor.network.json`) sends a POST to `/api/audit/records` without being marked
-`irreversible`, purely because every `/api/audit/*` route requires a signed-AUDITOR body, not
-because it mutates anything. A human should decide: is a read-only lookup that happens to need a
-POST body "irreversible" in the spec's sense, or should the manifest/action metadata be reworded so
-a WARN like this doesn't recur. Once decided, the actual edit is one JSON/JS field — safe for an
-unattended session to execute once the decision itself is made.
-
-Done condition: decision made and applied (metadata edited, or explicitly logged as correct
-as-is), re-verified against a clean conformance run.
-
 ## Task: Repoint `tests/task2-e2e.mjs`'s own `spawnGuiWithApiBase` at the shared `spawn-gui.mjs` helper
 
 Low-risk cleanup, flagged 2026-12-20 (auditor-gui advanced-panel entry): `tests/lib/spawn-gui.mjs`
@@ -103,6 +88,13 @@ full suite still green.
 
 ## Done / retired tasks
 
+- **Auditor-gui `website_list_records` irreversible WARN** — decided 2026-12-21: left as-is, no
+  code fix. The action already correctly declares `effect: 'read'` and never mutates anything —
+  the conformance checker's WARN (`P4 page.asks`) is a false positive caused by a transport
+  detail: every `/api/audit/*` route requires a signed-AUDITOR body, which doesn't fit in a GET,
+  so the read goes over POST. Documented in place with a comment in
+  `auditor-gui/public/site-actions.js` right above `listRecordsAction()`, so nobody re-discovers
+  this "warning" later and wastes time wondering if it's a bug.
 - **Public VPS deployment** — done 2026-12-20/21. Both GUIs are live on real public HTTPS:
   `https://vendor.jordan-audit.online`, `https://auditor.jordan-audit.online` (Hetzner CX-class
   box, Ubuntu 26.04, Caddy auto-TLS via Let's Encrypt). All three app processes run under
@@ -127,9 +119,10 @@ full suite still green.
   Re-ran `agentic-web-conformance/conformance/check_site.mjs` against both real HTTPS URLs (no
   `--local-site` flag this time): **vendor-console: PASS, 0 FAILs** (including `site.https` now
   passing cleanly, not just a WARN-under-`--local-site` as before); **auditor-gui: PASS, 0 FAILs**,
-  same single pre-existing `website_list_records` WARN as before (queued below, unchanged by going
-  public). Reports committed as `conformance-reports/*-2026-12-21-public.json`, scanned for
-  secret-like strings first (none found).
+  same single pre-existing `website_list_records` WARN as before, unchanged by going public (see
+  that entry just above — decided and documented in place, not a bug). Reports committed as
+  `conformance-reports/*-2026-12-21-public.json`, scanned for secret-like strings first (none
+  found).
 - **Root README.md** — rewritten 2026-12-21. Previously 22 lines of unfilled outline prose
   (literally a to-do list for writing a README, never completed). Now describes the real product,
   links the live public URLs, points to `community/`'s writeups and the design docs, and gives
@@ -154,8 +147,7 @@ full suite still green.
   caught it because none of them load a page through an actual browser. Fixed with a one-line MIME
   map addition in each server; both sites now report **PASS, 0 FAILs** in a committed
   `conformance-reports/*-2026-12-20.json`. One WARN left open on `auditor-gui`
-  (`website_list_records` not marked `irreversible`) — queued above as its own task, since it's a
-  naming/product decision, not a mechanical fix.
+  (`website_list_records` not marked `irreversible`) — resolved 2026-12-21, see that entry above.
 - **Deployment — verify against real Preview, VPS runbook** — done 2026-12-20, merged into main
   2026-12-20. See NOTES.md's same-dated "Deployment" entry. Verified the local stack against the
   real Midnight Preview testnet and found it's currently impossible: Preview moved to ledger 9

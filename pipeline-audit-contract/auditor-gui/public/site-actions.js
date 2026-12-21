@@ -49,6 +49,12 @@ class SiteActions {
     }
 
     static listRecordsAction() {
+        // Decided 2026-12-21: this correctly has `effect: 'read'` and is NOT marked
+        // `irreversible` (it never changes anything), but the official conformance checker
+        // still warns on it (P4 page.asks) because the underlying HTTP call is a POST to
+        // /api/audit/records -- every /api/audit/* route needs a signed-AUDITOR body, which
+        // doesn't fit in a GET. That's a transport detail, not a write. Left as-is on purpose;
+        // not a bug to fix.
         return {
             name: 'list_records',
             description: 'List every recordId the content store currently holds (task:<id>, members:<id>, or the singleton project:info), so the visitor can pick one to compare. Requires a real signed proof of Role.AUDITOR, using any existing task ID as the proof anchor. Changes nothing.',
