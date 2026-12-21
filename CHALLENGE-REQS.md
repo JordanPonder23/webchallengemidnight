@@ -89,11 +89,15 @@ does the team show genuine understanding of the problem space?
 
 ## Submission-readiness checklist (ours — tick before Jan 4, 2027)
 
-- [ ] Public URL live, HTTPS, stable
-- [ ] `agent-manifest.json` public GET, CORS enabled, spec-conforming (see AGENTIC-WEB-SPEC.md)
-- [ ] Network definition JSON, Neuro SAN schema, public GET
-- [ ] Browser runtime file runs the network in-browser
-- [ ] User/agent interaction interface working
+- [x] Public URL live, HTTPS, stable — **done 2026-12-21**:
+      `https://vendor.jordan-audit.online`, `https://auditor.jordan-audit.online` (Hetzner VPS,
+      Caddy auto-TLS, systemd-managed processes with auto-restart; see BACKLOG.md "Done" section)
+- [x] `agent-manifest.json` public GET, CORS enabled, spec-conforming — re-verified 2026-12-21
+      against the real public URLs (not just localhost) via the official conformance checker:
+      both sites PASS (`conformance-reports/*-2026-12-21-public.json`)
+- [x] Network definition JSON, Neuro SAN schema, public GET — same re-verification as above
+- [x] Browser runtime file runs the network in-browser — same re-verification as above
+- [x] User/agent interaction interface working — same re-verification as above
 - [ ] LLM/key configuration panel (optional — doing it: keys stay browser-side)
 - [ ] Text description written (lead with the thesis)
 - [ ] Video <2 min, YouTube public, human-explained, browser footage, no copyrighted audio

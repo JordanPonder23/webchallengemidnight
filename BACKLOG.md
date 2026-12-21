@@ -38,51 +38,6 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ---
 
-## Task: [BLOCKED] VPS deployment — execute DEPLOYMENT-PLAN.md §9 on a real box
-
-Blocked on human infra, not a research question: no VPS/domain exists yet (human decision
-2026-12-20 — provisioning one is in progress). This is the critical-path item for the submission's
-own checklist ("Public URL live, HTTPS, stable" — CHALLENGE-REQS.md) — nothing else (video footage
-"running in a browser," re-verified public conformance, screenshots) can happen until this is live.
-
-Once a VPS + two DNS records (one per GUI, see §9.6) exist, untag and execute DEPLOYMENT-PLAN.md
-§9.1–§9.8 verbatim (prerequisites → rsync the full source tree, not the `dist/release/` bundle,
-per §9.2's own corrected note → `npm install` → bring up the Midnight stack → start the three Node
-processes with `HOST=127.0.0.1` set explicitly → Caddy reverse proxy + auto-TLS → verify). Re-run
-the official conformance script (`agentic-web-conformance/conformance/check_site.mjs`) against the
-real public HTTPS URLs, not just localhost, once live — CORS/public-GET behavior was only proven
-locally so far. Re-seed demo data (`scripts/seed-demo.mjs`) on the fresh public deploy once up.
-
-Done condition: both GUIs reachable over public HTTPS, `/api/debug/*` confirmed 404 (DEBUG_MODE
-off), a fresh conformance run against the real public URL is clean, demo data seeded.
-
-## Task: Root README.md — write a real description of this product
-
-Promoted from "Parked ideas" 2026-12-20, now that the repo is public and pushed — judges reading
-CHALLENGE-REQS.md's "Design"/"Quality of idea" criteria will click into the GitHub repo directly.
-Currently the root `README.md` is still bare outline prose ("Overview — one paragraph: what this
-PoC is..."), never actually filled in — confirmed 2026-12-20. Should describe: what this fork is
-(pipeline-integrity audit platform re-framed as an open agentic website), the privacy mechanic
-(selective disclosure via Midnight), how to run it locally (`midnight-local-dev` + `pipeline-audit-
-contract`), and a pointer to `community/README.md`'s writeups. `PROJECTCONTEXT.md` already has the
-real framing to draw from — this is an edit/consolidation job, not new research.
-
-Done condition: root README.md describes the real product, not the `example-counter` template;
-local setup steps re-verified against current code, not copied from the stale existing prose.
-
-## Task: `cost-model.md` — fix the DUST unit-conversion error
-
-Small, mechanical, flagged 2026-11-29 in `docs/midnight-context/03-api-changelog.md` (shared
-context, confirmed accessible at `/home/claudekaren/projects/docs/midnight-context/` — see this
-file's own Operating notes above) but never applied to this repo: `cost-model.md`'s "≈0.0003 DUST
-per call" figures used `SPECKS_PER_DUST = 10^18`; the real value (confirmed via `midnightntwrk/
-midnight-ledger`'s `ledger/src/dust.rs` and official docs) is `10^15`. Real, devnet-observed figure
-is ≈0.287–0.316 DUST per contract call — 1000x higher than what's currently committed. Worth fixing
-before a technically-literate judge reads this doc and the numbers don't match reality.
-
-Done condition: `cost-model.md`'s DUST figures corrected and re-derived from the same real
-devnet-observed measurements already on file (not re-measured from scratch), source cited.
-
 ## Task: Auditor-gui — decide whether `website_list_records` should be marked `irreversible`
 
 Small, but a product/naming call, not a mechanical fix — found 2026-12-20 by the official
@@ -148,6 +103,49 @@ full suite still green.
 
 ## Done / retired tasks
 
+- **Public VPS deployment** — done 2026-12-20/21. Both GUIs are live on real public HTTPS:
+  `https://vendor.jordan-audit.online`, `https://auditor.jordan-audit.online` (Hetzner CX-class
+  box, Ubuntu 26.04, Caddy auto-TLS via Let's Encrypt). All three app processes run under
+  systemd (`pipeline-api-server`, `pipeline-vendor-console`, `pipeline-auditor-gui`;
+  `Restart=on-failure`, enabled at boot), firewalled to only 22/80/443 inbound. `/api/debug/*`
+  confirmed 404 (`DEBUG_MODE` off). A fresh contract deployed and `scripts/seed-demo.mjs` run to
+  completion (11/11 tasks seeded) against the public instance. **Real trap hit and fixed, worth
+  keeping in mind for any future box:** enabling `ufw` on this box silently broke all container
+  (Podman) networking two different ways — (1) `ufw`'s default `DEFAULT_FORWARD_POLICY="DROP"`
+  blocks container-to-internet traffic entirely (containers could pull images over the host's own
+  interface but couldn't reach anything once actually running their own egress through the bridge);
+  (2) even after fixing that, container→host DNS queries (to podman's own `aardvark-dns` resolver
+  at the bridge gateway IP) were still blocked by the default-deny *incoming* policy, since that
+  traffic targets the host's own IP, not just "outgoing." Fixed with
+  `DEFAULT_FORWARD_POLICY="ACCEPT"` in `/etc/default/ufw` plus `ufw allow in on podman1`. Logged in
+  the new root `README.md`'s "Known traps" section so this doesn't get re-discovered the hard way.
+  Separately, Ubuntu's default `/etc/containers/registries.conf` has no `unqualified-search-
+  registries` configured, so `standalone.yml`'s short (non-fully-qualified) image names failed to
+  resolve — fixed with `unqualified-search-registries = ["docker.io"]`.
+- **Conformance re-verification against the real public URL** — done 2026-12-21, now that the VPS
+  deployment above is live. Previously only verified with `--local-site` against `localhost`.
+  Re-ran `agentic-web-conformance/conformance/check_site.mjs` against both real HTTPS URLs (no
+  `--local-site` flag this time): **vendor-console: PASS, 0 FAILs** (including `site.https` now
+  passing cleanly, not just a WARN-under-`--local-site` as before); **auditor-gui: PASS, 0 FAILs**,
+  same single pre-existing `website_list_records` WARN as before (queued below, unchanged by going
+  public). Reports committed as `conformance-reports/*-2026-12-21-public.json`, scanned for
+  secret-like strings first (none found).
+- **Root README.md** — rewritten 2026-12-21. Previously 22 lines of unfilled outline prose
+  (literally a to-do list for writing a README, never completed). Now describes the real product,
+  links the live public URLs, points to `community/`'s writeups and the design docs, and gives
+  verified (not copied-from-stale-prose) local setup steps — re-confirmed against this session's
+  own real VPS deployment, not guessed. Also folds in the `ufw`+container trap found during that
+  deployment as a new "Known trap."
+- **`cost-model.md` DUST unit-conversion "fix"** — investigated 2026-12-21, **turned out to
+  already be correct, no fix needed.** A prior BACKLOG entry (now removed) claimed this file still
+  used the wrong `SPECKS_PER_DUST = 10^18` constant, based on a shared-context changelog note
+  (`docs/midnight-context/03-api-changelog.md`, 2026-11-29) that said the fix was "flagged
+  separately, not yet done" — without checking this repo's own file first. Reading
+  `pipeline-audit-contract/cost-model.md` directly shows it was already corrected in this repo on
+  2026-11-29 (its own "Task 29c," correction banner at the top of the file, `SPECKS_PER_DUST =
+  10^15` used throughout, ≈0.287–0.316 DUST/call). The shared-context note was about a *different*
+  project's copy of this finding, not this repo's. Lesson: check the actual file before trusting a
+  cross-project memory note that something "hasn't been done yet."
 - **Official conformance script run** — done 2026-12-20, merged into main 2026-12-20. See
   NOTES.md's same-dated "Official conformance script" entry. Found and fixed a real, previously
   undetected bug: `vendor-console/server.js` and `auditor-gui/server.js` served `.mjs` files
