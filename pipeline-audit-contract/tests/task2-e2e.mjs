@@ -35,6 +35,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { spawnFreshServer } from './lib/spawn-server.mjs';
+import { spawnGui } from './lib/spawn-gui.mjs';
 import { deriveKeypairFromSeed, signBootstrap, signOnboard, signAddContractor, signSubmitTask, contentHash } from '../api-server/signing.js';
 // Task 29b: for recomputing commitments off-chain from the 29a content
 // store's own (value, salt) -- same pure wrapper signing.js itself calls
@@ -133,7 +134,7 @@ async function main() {
         check('submit task succeeded', submitTask.status === 200 && submitTask.json?.result?.private?.result === true);
 
         // Re-spawn the GUI pointed at this disposable api-server.
-        const guiProc = await spawnGuiWithApiBase(GUI_PORT, api.baseUrl);
+        const guiProc = await spawnGui({ port: GUI_PORT, apiBase: api.baseUrl });
 
         // ---- The part under test: sign via the browser path, over real HTTP ----
         register(pathToFileURL(path.join(__dirname, 'task2-import-map-loader.mjs')), {
@@ -203,35 +204,6 @@ async function main() {
 
     console.log(`\n${passCount} passed, ${failCount} failed (task2-e2e.mjs)`);
     return { passCount, failCount, failures };
-}
-
-// spawnGui (lib/spawn-gui.mjs) doesn't take an API base today -- add the
-// one extra env var here rather than widening that helper's signature for
-// a single caller.
-async function spawnGuiWithApiBase(port, apiBase) {
-    const { spawn } = await import('child_process');
-    const proc = spawn('node', ['server.js'], {
-        cwd: path.join(__dirname, '..', 'auditor-gui'),
-        env: { ...process.env, GUI_PORT: String(port), API_SERVER_URL: apiBase },
-    });
-    let stdout = '';
-    let stderr = '';
-    proc.stdout.on('data', (c) => { stdout += c.toString(); });
-    proc.stderr.on('data', (c) => { stderr += c.toString(); });
-    await new Promise((resolve, reject) => {
-        const t = setTimeout(() => reject(new Error('gui did not start in time')), 20_000);
-        const check = () => { if (stdout.includes('Auditor GUI listening')) { clearTimeout(t); resolve(); } };
-        proc.stdout.on('data', check);
-        proc.on('error', reject);
-        check();
-    });
-    return {
-        getOutput: () => stdout + stderr,
-        async stop() {
-            proc.kill('SIGTERM');
-            await new Promise((r) => { proc.once('exit', r); setTimeout(r, 3000); });
-        },
-    };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

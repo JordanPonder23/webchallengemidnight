@@ -38,17 +38,6 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ---
 
-## Task: Repoint `tests/task2-e2e.mjs`'s own `spawnGuiWithApiBase` at the shared `spawn-gui.mjs` helper
-
-Low-risk cleanup, flagged 2026-12-20 (auditor-gui advanced-panel entry): `tests/lib/spawn-gui.mjs`
-was widened this session to accept an optional `apiBase` (a second real caller now exists —
-`tests/auditor-gui-advanced-panel-e2e.mjs`), which was the exact condition `task2-e2e.mjs`'s own
-comment named as the trigger to stop maintaining a separate ad hoc copy. Not done yet — repoint it
-and confirm `task2-e2e.mjs` still passes unmodified in behavior.
-
-Done condition: `task2-e2e.mjs` uses the shared helper, its own `spawnGuiWithApiBase` removed,
-full suite still green.
-
 ---
 
 ## Parked ideas (do NOT build — hackathon scope control)
@@ -88,6 +77,14 @@ full suite still green.
 
 ## Done / retired tasks
 
+- **Repoint `tests/task2-e2e.mjs` at the shared `spawn-gui.mjs` helper** — done 2026-12-21.
+  Removed `task2-e2e.mjs`'s own ad hoc `spawnGuiWithApiBase` (duplicate of logic already in
+  `tests/lib/spawn-gui.mjs`, kept separate only because that shared helper didn't take an
+  `apiBase` until the auditor-gui advanced-panel work widened it) and repointed the one call site
+  at `spawnGui({ port, apiBase })` instead. Verified against the real local stack, not assumed:
+  `task2-e2e.mjs` itself **11/11 passed**, unchanged from its pre-refactor baseline; re-ran
+  `golden-vectors.mjs` (the shared helper's other real caller) too — **69/69 passed**, confirming
+  the widened helper's default (`apiBase` omitted) still behaves identically for that caller.
 - **Auditor-gui `website_list_records` irreversible WARN** — decided 2026-12-21: left as-is, no
   code fix. The action already correctly declares `effect: 'read'` and never mutates anything —
   the conformance checker's WARN (`P4 page.asks`) is a false positive caused by a transport
