@@ -34,6 +34,18 @@ TASK_TIMEOUT_MIN=90        # per-task wall-clock kill switch
 CCR_PROFILE="Claude Code"  # profile name in the CCR UI
 AGENT="ccr"                # binary that fronts the profile
 
+# Added 2026-12-28 (human request: "never give up between network failures"):
+# this loop runs unattended overnight, so a transient blip (gateway not warmed
+# up yet, a flaky model API call, a slow registry pull) should not be treated
+# the same as a durable failure. Bounded retry-with-backoff, not infinite -- an
+# unattended loop that truly never gives up can spin forever burning the whole
+# night on one stuck step; these caps keep that bounded while still absorbing
+# ordinary flakiness.
+PREFLIGHT_MAX_ATTEMPTS=5   # retry attempts for each preflight network check
+PREFLIGHT_RETRY_DELAY=10   # seconds; actual delay = this * attempt number (10,20,30,40)
+TASK_MAX_ATTEMPTS=3        # 1 initial try + retries if the agent invocation itself errors/times out
+TASK_RETRY_DELAY=60        # seconds; actual delay = this * attempt number (60,120)
+
 # ---------------------------------------------------------------- guardrails
 # Containment layers: disposable worktree + remote REMOVED + no credentials +
 # env forcing credential prompts to fail closed + deny-array of danger classes.
@@ -59,22 +71,49 @@ cd "$WORKTREE_ROOT" 2>/dev/null || { mkdir -p "$WORKTREE_ROOT"; cd "$WORKTREE_RO
 
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$RUN_DIR/run.log"; }
 
+# Generic retry-with-backoff: runs "$@" up to max_attempts times, sleeping an
+# increasing delay between failures. Returns the last exit status once
+# attempts are exhausted. label is just for logging.
+retry() {
+  local max_attempts="$1" base_delay="$2" label="$3"; shift 3
+  local attempt=1 status=0
+  until "$@"; do
+    status=$?
+    if (( attempt >= max_attempts )); then
+      log "retry: $label failed after $attempt attempt(s), exit $status - giving up"
+      return "$status"
+    fi
+    local delay=$(( base_delay * attempt ))
+    log "retry: $label failed (exit $status), attempt $attempt/$max_attempts - retrying in ${delay}s"
+    sleep "$delay"
+    attempt=$((attempt+1))
+  done
+  (( attempt > 1 )) && log "retry: $label succeeded on attempt $attempt/$max_attempts"
+  return 0
+}
+
 # ---------------------------------------------------------------- preflight --
 fail() { log "PREFLIGHT FAIL: $*"; exit 1; }
 
+check_model_server() { curl -sf -m 5 -H "Authorization: Bearer sk-local" http://127.0.0.1:8001/v1/models >/dev/null; }
+check_ccr_gateway() { curl -sf -m 5 http://127.0.0.1:3456 >/dev/null 2>&1 || curl -sf -m 5 http://127.0.0.1:3456/v1/models >/dev/null 2>&1; }
+bring_up_stack() {
+  (cd "$(dirname "$STACK_COMPOSE_FILE")" \
+     && docker compose -f "$(basename "$STACK_COMPOSE_FILE")" up -d >>"$RUN_DIR/logs/stack.log" 2>&1)
+}
+
 log "preflight: checking model server on :8001"
-curl -sf -m 5 -H "Authorization: Bearer sk-local" http://127.0.0.1:8001/v1/models >/dev/null \
-  || fail "llama-server not reachable (start it with --api-key sk-local first)"
+retry "$PREFLIGHT_MAX_ATTEMPTS" "$PREFLIGHT_RETRY_DELAY" "model server :8001" check_model_server \
+  || fail "llama-server not reachable after $PREFLIGHT_MAX_ATTEMPTS attempts (start it with --api-key sk-local first)"
 
 log "preflight: checking CCR gateway on :3456"
-curl -sf -m 5 http://127.0.0.1:3456 >/dev/null || curl -sf -m 5 http://127.0.0.1:3456/v1/models >/dev/null \
-  || fail "CCR gateway not reachable (run: ccr start)"
+retry "$PREFLIGHT_MAX_ATTEMPTS" "$PREFLIGHT_RETRY_DELAY" "CCR gateway :3456" check_ccr_gateway \
+  || fail "CCR gateway not reachable after $PREFLIGHT_MAX_ATTEMPTS attempts (run: ccr start)"
 
 log "preflight: bringing up Midnight Docker stack (podman)"
 if [[ -n "$STACK_COMPOSE_FILE" ]]; then
-  (cd "$(dirname "$STACK_COMPOSE_FILE")" \
-     && docker compose -f "$(basename "$STACK_COMPOSE_FILE")" up -d >>"$RUN_DIR/logs/stack.log" 2>&1) \
-     || fail "docker compose up failed - see $RUN_DIR/logs/stack.log"
+  retry "$PREFLIGHT_MAX_ATTEMPTS" "$PREFLIGHT_RETRY_DELAY" "docker compose up" bring_up_stack \
+     || fail "docker compose up failed after $PREFLIGHT_MAX_ATTEMPTS attempts - see $RUN_DIR/logs/stack.log"
 else
   log "WARN: STACK_COMPOSE_FILE unset - skipping stack bringup; agent may start it itself"
 fi
@@ -225,11 +264,28 @@ Rules:
   # wants them as separate args, replace with "${DENY_RULES[@]}".
 
   log "invoking agent (flags joined as one --disallowedTools value)"
-  if "${AGENT_CMD[@]}" >>"$OUTLOG" 2>&1; then
-    log "task $N: agent exited cleanly"
-  else
-    log "task $N: timeout or nonzero exit - captured in logs/task-$N.log, moving on"
-  fi
+  # Retries the SAME task (same worktree/branch) on failure or timeout -- a
+  # nonzero exit here is as likely to be a network blip (model API hiccup,
+  # CCR gateway dropout) as a real task problem, and the worktree already
+  # keeps any partial commits from the failed attempt, so a retry resumes
+  # rather than starting over. Still bounded (TASK_MAX_ATTEMPTS), not
+  # infinite -- see the config block's comment for why.
+  task_attempt=1
+  while true; do
+    if "${AGENT_CMD[@]}" >>"$OUTLOG" 2>&1; then
+      log "task $N: agent exited cleanly (attempt $task_attempt/$TASK_MAX_ATTEMPTS)"
+      break
+    fi
+    task_status=$?
+    if (( task_attempt >= TASK_MAX_ATTEMPTS )); then
+      log "task $N: timeout or nonzero exit on final attempt $task_attempt/$TASK_MAX_ATTEMPTS (exit $task_status) - captured in logs/task-$N.log, moving on"
+      break
+    fi
+    task_delay=$(( TASK_RETRY_DELAY * task_attempt ))
+    log "task $N: timeout or nonzero exit on attempt $task_attempt/$TASK_MAX_ATTEMPTS (exit $task_status) - retrying same task/worktree in ${task_delay}s"
+    sleep "$task_delay"
+    task_attempt=$((task_attempt+1))
+  done
 
   # manifest: what changed
   {
