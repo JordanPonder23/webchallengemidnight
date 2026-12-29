@@ -28,12 +28,19 @@
 <header>
   <h1>Pipeline Audit — Auditor Comparator</h1>
   <p class="subtitle">
-    Task 29e. Pulls a record's real (value, salt) from the content store
-    via api-server's <code>/api/audit/*</code> surface, and shows it next
-    to the on-chain <code>persistentCommit(value, salt)</code> — match or
-    mismatch. Nothing else: no submission form, no disclosure-log browser.
+    Agents on the open web can't trust each other's claims. This project binds an
+    agent's identity to a real cryptographic keypair and makes its claims privately
+    verifiable on-chain — demonstrated here on pipeline-maintenance reporting, an
+    industry where an unverifiable claim costs real money.
   </p>
-  <p class="subtitle">Signing happens in this browser tab, not on any server — see "Task 2" in NOTES.md.</p>
+  <p class="subtitle">
+    This is the <strong>auditor side</strong>: pulls a record's real underlying value
+    and salt, and checks it against the on-chain cryptographic commitment — a match
+    or a mismatch, nothing in between. See the matching
+    <a id="sibling-link" href="https://vendor.jordan-audit.online">vendor console</a>
+    to submit the kind of signed report being verified here.
+  </p>
+  <p class="subtitle">Signing happens entirely in this browser tab — your seed/key never leaves this page.</p>
   <div id="contract-status-banner" class="status-banner status-banner-pending">Checking chain connection…</div>
 </header>
 
@@ -43,33 +50,23 @@
     <button type="button" id="tab-advanced" class="view-tab" role="tab" aria-selected="false" aria-controls="advanced-view">Advanced lookup</button>
   </div>
   <p class="hint tab-hint">
-    Human decision, 2026-12-19: one page with a bolt-on advanced panel, mirroring the
-    vendor-console sibling task, not a second site. <strong>Guided audit</strong> is
-    the record-kind-select-then-fill-the-right-fields flow below.
-    <strong>Advanced lookup</strong> bypasses the kind selector entirely -- type the
-    exact record ID (<code>task:&lt;taskId&gt;</code>, <code>members:&lt;identityHash&gt;</code>,
-    or the literal <code>project:info</code>) and it parses and dispatches to the
-    same <code>/api/audit/*</code> route itself, for an auditor who already knows
-    which record they want. Every <code>/api/audit/*</code> read still requires a
-    real on-chain proof of <code>Role.AUDITOR</code>, so the Identity section below is
-    shared by both tabs -- unlike vendor-console's advanced lookup, this one can't drop
-    signing (there is no unauthenticated read path for audit records).
+    <strong>Guided audit</strong> walks through picking a record kind and filling in
+    the right fields. <strong>Advanced lookup</strong> skips straight to typing the
+    exact record ID you already know. Both still require a real on-chain proof of the
+    <code>AUDITOR</code> role, since audit records are never readable without one —
+    that's why the Identity section below is shared by both tabs.
   </p>
 
   <section>
     <h2>Identity: act as…</h2>
     <p class="hint">
-      Every comparison below (Guided or Advanced) still requires a real on-chain proof
-      of <code>Role.AUDITOR</code> (the same gate <code>discloseTaskDetails</code>
-      already enforces — see api-server/server.js's own comment on
-      <code>/api/audit/*</code>), so a signer is still required even though this view
-      is otherwise read-only. Pick one of the configured test wallets
-      (<code>wallets/*.env</code>) to drop its seed into the signer field
-      below — a presenter can switch who they're acting as live, with no
-      copy/paste. The keyId shown is computed entirely in this browser tab
-      from the seed; the seed itself never leaves this page. Picking a
-      non-auditor wallet on purpose is a quick way to demo the 403
-      rejection.
+      Every comparison below still requires a real on-chain proof that the signer
+      holds the <code>AUDITOR</code> role, so a signer is required even though this
+      view never writes anything. Pick one of the configured test wallets to drop
+      its seed into the signer field below — switch who you're acting as at any
+      time, with no copy/paste. The identity shown is computed entirely in this
+      browser tab from the seed; the seed itself never leaves this page. Picking a
+      non-auditor wallet on purpose is a quick way to see the rejection path.
     </p>
     <label>Wallet <select id="wallet-select"><option value="">-- pick a test wallet --</option></select></label>
     <div id="wallet-identity" class="result"></div>
@@ -79,13 +76,11 @@
     <section>
       <h2>Compare a record against the chain</h2>
       <p class="hint">
-        "Record" means one row in the Task 29a content store — a task's
-        private details, one member's access grant, or the project-info
-        singleton. Pulls the full version history (so "per-version salts" is
-        literal, not just the latest) plus this server's own
-        recompute-and-compare of the CURRENT version against the live chain,
-        and any <a href="#reconciliation-note">background reconciliation</a>
-        verdict already on file for it.
+        "Record" means a task's private details, one member's access grant, or the
+        project-info singleton. Pulls the full version history plus a fresh
+        recompute-and-compare of the current version against the live chain, and any
+        <a href="#reconciliation-note">background reconciliation</a> verdict already
+        on file for it.
       </p>
       <label>Record kind
         <select id="record-kind">
@@ -101,10 +96,10 @@
         <input id="record-proof-task-id" placeholder="any existing taskId, used only to prove Role.AUDITOR">
       </label>
       <p id="proof-task-id-hint" class="hint" style="display:none">
-        No on-chain <code>Role.AUDITOR</code> gate exists yet for
-        member/project-info records specifically (see api-server/server.js's
-        comment) — any taskId that already exists is used as a stand-in
-        proof anchor. Doesn't need to relate to the record you're comparing.
+        Member and project-info records don't have their own on-chain proof check yet,
+        so any task ID that already exists is used as a stand-in to prove the
+        <code>AUDITOR</code> role — it doesn't need to relate to the record you're
+        comparing.
       </p>
       <label>Signer seed <input id="compare-seed" placeholder="pick a wallet above, or paste a seed"></label>
       <label>Nonce <input id="compare-nonce" type="number" min="1" value="1"></label>
@@ -119,14 +114,12 @@
     <section>
       <h2>Advanced: look up a record directly by ID</h2>
       <p class="hint">
-        Bypasses the record-kind selector above entirely — type the exact record ID
-        (api-server/server.js's own namespace: <code>task:&lt;taskId&gt;</code>,
-        <code>members:&lt;identityHash&gt;</code>, or the literal singleton
-        <code>project:info</code>) and this parses it itself, then runs through the
-        exact same comparator as the Guided tab's Compare button — no second
-        implementation. Uses the signer seed/nonce from the Identity section above
-        (same signer, either tab). Member/project-info lookups still need a proof
-        task ID — any existing task ID works, same as the Guided tab.
+        Bypasses the record-kind selector above — type the exact record ID
+        (<code>task:&lt;taskId&gt;</code>, <code>members:&lt;identityHash&gt;</code>, or
+        the literal singleton <code>project:info</code>) and it runs through the exact
+        same comparator as the Guided tab's Compare button. Uses the signer seed/nonce
+        from the Identity section above. Member/project-info lookups still need a
+        proof task ID — any existing task ID works, same as the Guided tab.
       </p>
       <label>Record ID <input id="lookup-record-id" placeholder="e.g. task:VALLEYX-01, members:&lt;hex&gt;, or project:info"></label>
       <label id="lookup-proof-task-id-field">Proof task ID <input id="lookup-proof-task-id" placeholder="any existing taskId -- only needed for members:*/project:info lookups"></label>

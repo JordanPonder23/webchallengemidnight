@@ -166,6 +166,16 @@ async function loadContractStatus() {
     }
 }
 
+// ---- Sibling-site link: point at the matching vendor console, whether this is
+// the deployed public site or a local dev server on the conventional port. ----
+function siblingSiteUrl() {
+    const { hostname, protocol, port } = location;
+    if (hostname.startsWith('auditor.')) return `${protocol}//${hostname.replace(/^auditor\./, 'vendor.')}`;
+    if (port === '3100') return `${protocol}//${hostname}:3200`;
+    return 'https://vendor.jordan-audit.online';
+}
+document.getElementById('sibling-link').href = siblingSiteUrl();
+
 loadWallets();
 loadContractStatus();
 
@@ -225,9 +235,9 @@ function reconciliationNote(payload) {
     const mismatches = r.mismatchesForThisRecord || [];
     const lastPass = r.lastPassFinishedAt ? new Date(r.lastPassFinishedAt).toISOString() : 'never run yet';
     if (mismatches.length === 0) {
-        return `<p id="reconciliation-note" class="hint">Background reconciliation (Task 29d, runs every ~60s): last pass finished ${escapeHtml(lastPass)}, found no mismatch for this record. Independent corroboration of the result above — this isn't just "matches right now because I just recomputed it."</p>`;
+        return `<p id="reconciliation-note" class="hint">Background reconciliation (runs every ~60s): last pass finished ${escapeHtml(lastPass)}, found no mismatch for this record. Independent corroboration of the result above — this isn't just "matches right now because I just recomputed it."</p>`;
     }
-    return `<p id="reconciliation-note" class="hint">⚠️ Background reconciliation (Task 29d) has flagged this record as a mismatch too, independently of this on-the-spot check (last pass: ${escapeHtml(lastPass)}, ${mismatches.length} prior mismatch record(s) logged for it).</p>`;
+    return `<p id="reconciliation-note" class="hint">⚠️ Background reconciliation has flagged this record as a mismatch too, independently of this on-the-spot check (last pass: ${escapeHtml(lastPass)}, ${mismatches.length} prior mismatch record(s) logged for it).</p>`;
 }
 
 function historyTable(history) {

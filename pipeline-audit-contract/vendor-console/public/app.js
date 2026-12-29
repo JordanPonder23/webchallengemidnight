@@ -40,7 +40,7 @@ function humanizeError(status, body) {
             return 'This wallet is an approved contractor, but has been deactivated — an admin would need to reactivate it before it can submit tasks.';
         }
         if (/Auditors cannot write/i.test(raw)) {
-            return 'This wallet holds Role.AUDITOR — auditors are structurally locked out of writes (Task 26). Pick a CONTRACTOR wallet instead.';
+            return 'This wallet holds Role.AUDITOR — auditors are structurally locked out of writes. Pick a CONTRACTOR wallet instead.';
         }
         return 'Signature rejected — either this seed/signature doesn\'t match, or this signer isn\'t an approved, active contractor.';
     }
@@ -166,6 +166,16 @@ async function loadContractStatus() {
         el.textContent = `🔴 Could not check contract status: ${err.message}`;
     }
 }
+
+// ---- Sibling-site link: point at the matching auditor view, whether this is
+// the deployed public site or a local dev server on the conventional port. ----
+function siblingSiteUrl() {
+    const { hostname, protocol, port } = location;
+    if (hostname.startsWith('vendor.')) return `${protocol}//${hostname.replace(/^vendor\./, 'auditor.')}`;
+    if (port === '3200') return `${protocol}//${hostname}:3100`;
+    return 'https://auditor.jordan-audit.online';
+}
+document.getElementById('sibling-link').href = siblingSiteUrl();
 
 loadWallets();
 loadSegmentSuggestions();

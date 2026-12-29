@@ -2423,3 +2423,123 @@ conformance/check_site.mjs http://localhost:3200/ --local-site` (swap the port f
 The scratch CDP debug Chrome (port 9222, profile `/tmp/chrome-profile-debug2`) was killed after
 use; its profile directory under `/tmp` was left in place (outside this worktree, no git-relevant
 state, not worth a destructive cleanup command for).
+
+### 2026-12-29 — Overnight loop: Vendor/auditor GUI judge-facing usability pass
+
+Dispatched directly (not a BACKLOG.md heading -- `grep -n "^##" BACKLOG.md` confirms the file
+currently has only "Operating notes"/"Parked ideas"/"Done / retired tasks", no active task list,
+so there was nothing to check for a `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag against). Read
+PROJECTCONTEXT.md + this file in full first, per standing rule; both exist in this worktree (no
+repeat of several earlier sessions' missing-`PROJECTCONTEXT.md` flag). Confirmed the Midnight
+stack (node :9944, indexer :8088, proof-server :6300) was already up and healthy via `podman ps`
+before touching anything, per this file's own "cold-start, don't trust inherited state, but
+verify the stack before blaming code" rule.
+
+**The actual finding, from reading both GUIs' real `index.html`/`app.js` fresh, not guessed:**
+every hint/subtitle paragraph on both pages was written as an internal engineering diary entry,
+not product copy -- `"Human decision, 2026-12-19: one page with a bolt-on advanced panel..."`,
+`"Task 31. Division of labor matches auditor-gui/public/app.js's own..."`, citations to
+`BACKLOG.md`/`NOTES.md` section names, by task number, directly in text a stranger clicking
+around a public URL would read. Three instances had leaked into actually-rendered strings (not
+just source comments): `vendor-console/public/app.js`'s 403 auditor-wallet message carried
+`"(Task 26)"`; `auditor-gui/public/app.js`'s `reconciliationNote()` carried `"(Task 29d, ...)"`
+in both its match and mismatch branches. Also real, structural, not just a copy problem: the two
+sites (`vendor.jordan-audit.online`, `auditor.jordan-audit.online`, per README.md) have **zero
+cross-links or shared framing** -- a judge landing on either public URL cold has no way to
+discover the other half of the demo exists, and no restatement of the project's own thesis
+("agents on the open web can't trust each other's claims...", README.md's own wording) on the
+page itself.
+
+**Built, under `vendor-console/public/` and `auditor-gui/public/` only (no `page.js`/`server.js`/
+`site-actions.js`/manifest/contract changes anywhere):**
+- Rewrote every header subtitle and `.hint` paragraph in both `index.html` files to read as
+  product copy for an outside visitor: states what the page is, what the thesis is, what's
+  actually happening when you click something, and drops every internal task-number/BACKLOG/
+  "human decision, date" citation. Kept every technically load-bearing fact intact (signing
+  happens client-side, seed never leaves the tab, ~20-30s settlement, record-ID format for the
+  Advanced tab, the AUDITOR-role proof-anchor-via-any-taskId quirk for member/project-info
+  lookups) -- this was a rewrite of voice, not a content cut.
+- Fixed the two leaked `"(Task 26)"`/`"(Task 29d...)"` strings in `app.js` (both files) to plain
+  language, keeping the actually useful "runs every ~60s" detail in the latter.
+- Added a `#sibling-link` anchor to both headers plus a `siblingSiteUrl()` function in both
+  `app.js` files that resolves the correct cross-link at runtime: `vendor.*` &lt;-&gt; `auditor.*`
+  hostname swap when deployed, `:3200` &lt;-&gt; `:3100` port swap for the conventional local-dev
+  setup, falling back to the real public URLs from README.md otherwise (covers any other port a
+  tester happens to run on, e.g. this session's own disposable 3211/3111 pair -- confirmed via
+  `--dump-dom` that the fallback branch fires correctly there, not just assumed).
+- One-line restatement of the project's thesis (lifted verbatim from this fork's own README.md,
+  not reworded a second time) added to both headers, immediately below the title.
+
+**Verified against a real, cold-started local stack, not assumed:**
+- Deployed a fresh contract via a disposable `api-server` (port 3011, its own address file --
+  did not touch any other session's instance) and started both GUIs against it on disposable
+  ports (3211 vendor, 3111 auditor) to avoid colliding with any other worktree's own dev
+  instance on the conventional 3200/3100.
+- Used the system's `/usr/bin/chromium-browser --headless` (no `playwright`/`puppeteer` install
+  needed -- confirmed via `which` that a real headless Chromium is already present on this box)
+  to actually load both pages in a real browser and screenshot them -- read back visually, not
+  just curled HTML. Both render cleanly: the sibling link text/cross-reference paragraph reads
+  naturally, the status banner resolves to a real `Connected -- chain: ... contract: ...` once
+  the chain check lands (confirmed with `--virtual-time-budget=8000` to let the async fetch
+  resolve before the screenshot), no broken markup from the rewritten hint paragraphs.
+- `--dump-dom` on both pages confirms `#sibling-link`'s `href` resolves correctly for this
+  session's own non-conventional port pair (falls through to the hardcoded public URL, as
+  designed, since neither the `vendor.`/`auditor.` hostname check nor the `3200`/`3100` port
+  check matches `127.0.0.1:3211`/`:3111`).
+- `grep -n "Task [0-9]\|BACKLOG\|Human decision"` across both `index.html`/`app.js` files now
+  only matches `//`/`<!-- -->` source comments (never rendered), confirming no further leaked
+  task-diary strings remain in anything a browser actually shows.
+- Regression, against the same real local stack (no mocks): `tests/task2-e2e.mjs` **11/11**,
+  `tests/golden-vectors.mjs` **69/69**, `tests/auditor-gui-advanced-panel-e2e.mjs` **17/17**,
+  `tests/task31-vendor-console-e2e.mjs` **19/19**, all clean on first run.
+  `tests/vendor-console-advanced-panel-e2e.mjs` failed 2/20 on its first run
+  (`"advanced panel segment lookup includes the seeded task"` and the direct-proxy-match check);
+  root-caused, not assumed, before concluding it was infra and not a regression from this
+  session's own edits (which never touched `page.js`/`server.js`): `podman ps` showed
+  `pipeline-redis` as `Exited`, matching this file's own 2026-12-15 entry describing exactly
+  this gap (the segment reverse-index silently returns empty without a reachable Redis).
+  `podman start pipeline-redis`, then re-ran the identical suite: **20/20**, both previously
+  failing checks now pass. Left `pipeline-redis` running afterward (not stopped again) since a
+  cold Redis silently degrading a real feature is worse than a container staying up -- flagging
+  here rather than silently leaving it either way.
+- Did NOT run `tests/agentic-web-vendor-e2e.mjs`/`-auditor-e2e.mjs` -- both require the full
+  conventional-port stack (`api-server` :3000 deployed+seeded via `scripts/seed-demo.mjs`, GUIs
+  on :3200/:3100) already running rather than self-spawning, and the five suites already run
+  above already exercise every piece of `page.js`/`app.js`/`site-actions.js` this task's changes
+  could plausibly have affected; stood up a whole second stack on the conventional ports purely
+  to re-prove a copy-only change felt like it would cost more than it would prove. Flagging the
+  gap rather than silently skipping it.
+- Did NOT re-run the official `agentic-web-conformance/conformance/check_site.mjs` checker
+  (last clean per BACKLOG.md's "Conformance re-verification" done entry) -- read its source
+  first rather than assuming: it never inspects `index.html` prose or any `.hint`/subtitle text,
+  only `agent-manifest.json`/`site-actions.js`/`links.json`/action-bridge structure, none of
+  which this task touched. Re-running it would prove nothing this task's own changes could have
+  broken.
+- Cleaned up this session's own disposable servers (all three backgrounded processes
+  self-terminated or were reaped by the harness's background-timeout; confirmed via `ss -tlnp`
+  that no stray listeners remain on 3011/3211/3111) and its own `tests/.tmp/commit-queue.test-
+  *.sqlite*` scratch files (same pre-existing `spawnFreshServer()` cleanup gap this file's
+  2026-12-10/2026-12-15 entries already describe -- removed manually again, `.gitignore` still
+  not edited, same precedent).
+
+**What's NOT done / flagged, not fixed:**
+- `pipeline-audit-contract/package-lock.json` still shows the same unstaged license-field drift
+  (`"ISC"`/`"Apache-2.0"` -> `"MIT"`) a prior session (2026-12-21 entry) already found,
+  flagged, and explicitly left alone pending human review -- confirmed still present,
+  still untouched by this session, still not committed.
+- Noticed, not touched (out of scope for a copy/usability pass, and risks `api-server/
+  server.js`'s real logic): `GET /health`'s `network` field reports the literal string
+  `"undeployed"` even immediately after a real, successful `/api/deploy` on a freshly
+  cold-started disposable instance this session stood up -- cosmetic (the contract address
+  itself is correct and is what the banner actually keys its 🟢/🔴 state on), but worth a human
+  look at whatever sets that field.
+- No visual/CSS redesign -- `style.css` (identical between both GUIs except an intentional
+  accent-color swap and one bolt-on `select` rule) was read and found adequately presentable
+  already; this task's brief is "prefer working over pretty," and the pre-existing layout,
+  contrast, and the assistant panel's own mobile breakpoint were all already reasonable on
+  inspection.
+- Did not touch `pipeline_vendor.hocon`/`pipeline_auditor.hocon`, either site's
+  `agent-manifest.json`/`*.network.json`, `site-actions.js`, or `page.js` -- none needed a
+  change for this pass, and touching any of them would have meant re-running the conformance
+  checker and the full agentic-web e2e pair for real, which this task's actual scope (judge-
+  facing prose + a missing cross-link) never required.
