@@ -99,7 +99,10 @@ does the team show genuine understanding of the problem space?
 - [x] Browser runtime file runs the network in-browser — same re-verification as above
 - [x] User/agent interaction interface working — same re-verification as above
 - [ ] LLM/key configuration panel (optional — doing it: keys stay browser-side)
-- [ ] Text description written (lead with the thesis)
+- [x] Text description written (lead with the thesis) — **done 2026-12-29**: drafted in
+      `SUBMISSION-TEXT.md` (repo root), every URL/feature/mechanic claim re-verified live
+      against the real public deployment the same day (see that file's own "Verification
+      trail" section)
 - [ ] Video <2 min, YouTube public, human-explained, browser footage, no copyrighted audio
 - [ ] Screenshots taken
 - [ ] Otari used? → account email + one problem/improvement sentence. **Decided 2026-12-20: yes,

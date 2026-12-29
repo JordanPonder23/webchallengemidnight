@@ -141,23 +141,6 @@ in NOTES.md anything that's drifted rather than silently fixing the storyboard d
 
 ---
 
-## Task: Write the hackathon submission text description
-
-Found 2026-12-29: CHALLENGE-REQS.md's submission-readiness checklist has "Text description written
-(lead with the thesis)" unchecked — nothing drafted yet.
-
-Do: draft the submission's text description in a new `SUBMISSION-TEXT.md` at repo root. Lead with
-the agent-trust thesis (the same one already in root `README.md`, and in the live GUI header copy
-if the usability-pass task above has landed). Cover what the project does, the privacy/selective-
-disclosure mechanic, the public URLs, and a pointer to `community/`'s writeups. Judge-facing, not an
-engineering diary — same standard as the GUI task's copy rewrite.
-
-Done condition: `SUBMISSION-TEXT.md` exists; every concrete claim in it (URL, feature, mechanic) is
-verified against the real running deployment before being written down, not recalled from this
-BACKLOG; and CHALLENGE-REQS.md's checklist line is ticked with a pointer to it.
-
----
-
 ## Task: Capture screenshots of the live public sites for submission
 
 Found 2026-12-29: CHALLENGE-REQS.md's checklist has "Screenshots taken" unchecked. There's also an
@@ -248,6 +231,19 @@ Done condition: CHALLENGE-REQS.md's checklist line ticked, pointing at the exact
 
 ## Done / retired tasks
 
+- **Hackathon submission text description** — done 2026-12-29. Drafted `SUBMISSION-TEXT.md` at
+  repo root: leads with the agent-trust thesis, covers what the product does, the
+  commitment-not-ciphertext privacy/selective-disclosure mechanic (role-gated
+  `persistentCommit(value, salt)` writes, off-chain content store, recompute-and-compare
+  verification — no decryption anywhere), both public URLs, and a pointer to `community/`'s four
+  writeups. Every concrete claim (both sites' `200`s, the manifest/runtime/site-actions file set,
+  the live chat-assistant section, the `~20-30s` settlement copy) was re-verified against the real
+  public deployment the same day, not recalled from this BACKLOG — full trail in the file's own
+  "Verification trail" section and in NOTES.md's matching dated entry. `CHALLENGE-REQS.md`'s
+  checklist line ticked with a pointer. Noted explicitly in the file itself: the live sites still
+  show the pre-usability-pass dev-log copy (that pass is committed in this worktree, not yet
+  deployed to the VPS) — the description is written to be true either way, quoting neither
+  version of the on-page text.
 - **Repoint `tests/task2-e2e.mjs` at the shared `spawn-gui.mjs` helper** — done 2026-12-21.
   Removed `task2-e2e.mjs`'s own ad hoc `spawnGuiWithApiBase` (duplicate of logic already in
   `tests/lib/spawn-gui.mjs`, kept separate only because that shared helper didn't take an

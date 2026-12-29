@@ -2866,3 +2866,59 @@ made zero local file edits (the only artifacts are on the VPS: `demo/demo-manife
 gitignored there exactly as it is here, plus the two systemd-service restarts, both ended back in
 the exact deployed-safe configuration found at the start). No local processes were started or left
 running; the one SSH session per command closed normally.
+
+### 2026-12-29 — Overnight loop: hackathon submission text description — written, verified live
+
+Took BACKLOG.md's "Write the hackathon submission text description" task -- no `[BLOCKED]`/
+`[REQUIRES-GO-AHEAD]` tag on the heading, so fair to build per this repo's own discipline. Read
+`PROJECTCONTEXT.md` and this file in full first, per both files' own standing instruction.
+
+**Built:** `SUBMISSION-TEXT.md` at repo root. Leads with the agent-trust thesis verbatim from root
+`README.md`. Covers: what the product is (two live sites, a real Midnight devnet, nothing mocked);
+the privacy/selective-disclosure mechanic, sourced from `PRIVACY-ARCHITECTURE.md` §§1-2 (commitment-
+not-ciphertext reasoning, role-gated `persistentCommit(value, salt)` writes inside the same
+access-gated circuit as the business write, off-chain content store as source of truth, auditor
+verification as recompute-and-compare rather than decryption); open-agentic-web conformance
+(public `agent-manifest.json`, browser runtime, Otari BYOK routing, closed peer policy stated
+honestly rather than oversold); both public URLs; and a pointer to `community/README.md`'s four
+writeups (confirmed the directory actually has four, not the three some older prose still says).
+
+**Verified against the real live deployment before writing any claim down, not recalled from
+BACKLOG.md or this file** (full command list in the file's own "Verification trail" section):
+- `https://vendor.jordan-audit.online/` and `https://auditor.jordan-audit.online/` both `200`.
+- Both sites' `agent-manifest.json` `200`, fetched and read (brand, networks, `llm_router` pointing
+  at `api.otari.ai`, `peer_policy.mode: "closed"`, `deployment.mode: "static"`).
+- Confirmed the browser-runtime file set is actually reachable on the live vendor site --
+  `runtime/index.js`, `runtime/engine.js`, `runtime/runner.js`, `site-actions.js`, `site.js`,
+  `links.json`, `agent-mcp.json`, `.well-known/nsdeploy.json` all `200` (first guess,
+  `runtime/runtime.js`, 404'd -- didn't assume a plausible-sounding path, checked the actual repo
+  tree under `vendor-console/public/runtime/` and re-tried against real filenames found there).
+- Fetched both sites' live `index.html` directly and read it, not just HEAD-checked: confirmed the
+  "Ask the Vendor/Auditor Console assistant" chat section is present and wired on both pages as
+  deployed today, and confirmed the page's own copy states the `~20-30s` settlement window and the
+  signing-happens-in-this-browser-tab claim -- used the page's own live wording as the source for
+  those two claims rather than paraphrasing from memory.
+- Read `community/README.md` directly and counted: four writeups, not three (the agent-identity
+  adapter, added 2026-12-17, is real and listed).
+
+**A real, useful finding from actually fetching the live pages instead of trusting BACKLOG.md's
+framing:** the task's own text says to lead with the thesis "in the live GUI header copy if the
+usability-pass task above has landed." Checked directly rather than assuming -- the live
+`vendor-console`/`auditor-gui` `index.html` still read the pre-usability-pass dev-log copy
+("Task 31," "PENDING_SETTLEMENT overlay," direct BACKLOG.md task references), confirming this
+session's own prior entry above (the demo-storyboard re-verify task) that the usability-pass
+commits are not yet deployed to the VPS. `SUBMISSION-TEXT.md` says this explicitly in its own
+closing note and is written to be accurate under either version of the on-page copy, rather than
+quoting text that might not match what a judge actually sees.
+
+**Also updated:** `CHALLENGE-REQS.md`'s "Text description written" checklist line, ticked with a
+pointer to the new file. `BACKLOG.md`'s heading for this task moved to "Done / retired tasks" with
+a condensed summary -- fair per this repo's own discipline since the heading carried no block/
+gate tag (same precedent as the Deployment-spike and Community-writeup tasks' own Done entries).
+
+**What's NOT done:** no change to the live VPS deployment itself (out of scope for a text-drafting
+task, and this worktree can't push/deploy anyway). Did not re-verify or touch the
+screenshots/LLM-key-panel/community-link-into-submission tasks still open below this one in
+BACKLOG.md -- each is its own heading, not bundled into this one. Did not resolve the open
+usability-pass-not-yet-deployed gap raised in this session's own prior entry; just confirmed it's
+still true and accounted for it in the new file rather than silently ignoring it.
