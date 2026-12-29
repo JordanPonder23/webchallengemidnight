@@ -98,7 +98,57 @@ does the team show genuine understanding of the problem space?
 - [x] Network definition JSON, Neuro SAN schema, public GET — same re-verification as above
 - [x] Browser runtime file runs the network in-browser — same re-verification as above
 - [x] User/agent interaction interface working — same re-verification as above
-- [ ] LLM/key configuration panel (optional — doing it: keys stay browser-side)
+- [x] LLM/key configuration panel (optional — doing it: keys stay browser-side) — **verified
+      2026-12-29, by direct code inspection plus a real network test, not just a restated
+      decision.** The panel is the "⚙ AI model settings" `<details>` block the nsdeploy runtime
+      renders (`vendor-console/public/runtime/ui.js:35` `AI_MODEL_SETTINGS_LABEL`, `:416`
+      `<summary>⚙ ${AI_MODEL_SETTINGS_LABEL}</summary>`, `:389` the `Save and start` button),
+      byte-identical on both live sites (`diff -q vendor-console/public/runtime/{llm,byok,ui,
+      otari-connect,openrouter-connect}.js auditor-gui/public/runtime/{same}` → empty, confirmed
+      this session). Proof the key never touches either site's own server:
+      1. **Storage is local-only.** `vendor-console/public/runtime/byok.js` persists the BYOK
+         profile (key/model/router) only to `localStorage`/`sessionStorage`/a `document.cookie`
+         scoped to loopback hosts only (`byok.js:109-113` `canUseByokCookie()`); the file contains
+         no `fetch` call at all (`grep -n "fetch(" byok.js` → no match, confirmed this session).
+      2. **The key is sent only to the provider the visitor configured.** `llm.js:54-63`
+         (`LlmClient` constructor) and `llm.js:119-131` (`chat()`) build one `fetch` whose target
+         is `this.baseUrl` — the visitor's own "Provider URL" field — with the key as an
+         `Authorization: Bearer` header (`llm.js:119-122`), never in the URL or body. `llm.js`
+         itself never references `location`/this site's own origin. `ui.js:1265-1290`
+         (`fetchAvailableModels`) does the same for the model-list check, and its own on-screen
+         hint text says so verbatim: `ui.js:1249-1253` — *"Your browser sends your key directly to
+         the Provider URL above"* / *"this site passes your key on to your AI provider"* (only
+         when the Provider URL is this site's own BYOK proxy, which exists solely to reach a
+         provider on the visitor's behalf, per `runtime/README.md`'s "Publisher-funded router"
+         section — it still never terminates at this site's own backend code).
+      3. **The OAuth "Connect with Otari"/"Connect with OpenRouter" buttons exchange the
+         one-time code directly from the browser to the provider**, not through either site's
+         server: `otari-connect.js:327` fetches `OtariConnect.TOKEN_URL` (otari.ai) and
+         `openrouter-connect.js:305` fetches `OpenRouterConnect.KEYS_URL` (openrouter.ai), both
+         with `client_id: location.origin` / `redirect_uri` built from `location.origin` — i.e.
+         the code exchange never passes through `vendor-console/server.js` or `auditor-gui/
+         server.js`.
+      4. **Neither site's own backend has any route that could receive a key.** Full route
+         enumeration, read end to end this session: `vendor-console/server.js:267-286` —
+         `/api/wallets`, `/api/contract-status`, `/api/segments`, `/api/segments/:id/tasks`,
+         `/api/tasks` (POST, forwards the chain-signed submitTask body verbatim per the file's own
+         header comment at `server.js:23-28`), `/api/tasks/:id` GET. `auditor-gui/server.js:240,
+         243` has only `/api/wallets` and `/api/contract-status` (it's read-only by design). None
+         read, store, or forward an `apiKey`/BYOK field; `grep -n "apiKey\|byok" auditor-gui/
+         server.js` → no match, confirmed this session.
+      5. **Live network test, not just reading the source:** ran the actual, unmodified
+         `vendor-console/public/runtime/llm.js` in Node against a real local mock LLM-provider
+         HTTP server, with the real `vendor-console/server.js` running on `:3200` at the same
+         time. Result: the mock provider received `Authorization: Bearer sk-test-DO-NOT-LEAK-
+         abc123` (the exact test key) and the key appeared nowhere else in the request; the
+         established-connection count to `:3200` was `0` both before and after the call (no
+         request of any kind reached vendor-console's own server during the chat call). Full
+         script and output logged in `NOTES.md`'s 2026-12-29 entry for this task.
+      Scope note: `vendor-console/public/signing-browser.js` (also named in the task that found
+      this gap) is unrelated to this panel — it signs the Midnight `submitTask` payload with the
+      wallet's Schnorr/Jubjub key and contains no `apiKey`/`fetch`/LLM reference at all (`grep -n
+      "apiKey\|fetch(\|LLM\|byok" signing-browser.js` → no match); it was checked and ruled out,
+      not missed.
 - [x] Text description written (lead with the thesis) — **done 2026-12-29**: drafted in
       `SUBMISSION-TEXT.md` (repo root), every URL/feature/mechanic claim re-verified live
       against the real public deployment the same day (see that file's own "Verification

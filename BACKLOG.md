@@ -141,25 +141,6 @@ in NOTES.md anything that's drifted rather than silently fixing the storyboard d
 
 ---
 
-## Task: Verify the LLM/key configuration panel claim is actually implemented
-
-Found 2026-12-29: CHALLENGE-REQS.md's checklist has "LLM/key configuration panel (optional — doing
-it: keys stay browser-side)" unchecked, and no BACKLOG entry has ever confirmed the browser-side-
-keys approach was actually built and verified, as opposed to just decided.
-
-Do: inspect the real code path (`vendor-console/public/signing-browser.js`,
-`vendor-console/public/runtime/otari-connect.js`, and wherever any LLM API key would be entered or
-used) and confirm, by direct inspection plus a real test against the live stack, that no key/secret
-this panel is responsible for ever leaves the browser tab or touches the server. If true, document
-the proof with file+line citations (same evidentiary standard as every other "verified" entry in
-this file) and tick the checklist line. If something's missing, build the minimal panel needed to
-make the claim true before ticking it.
-
-Done condition: CHALLENGE-REQS.md's checklist line ticked with a real, cited proof — not just a
-restated decision — that keys stay browser-side.
-
----
-
 ## Task: Link community writeups into the submission draft
 
 Found 2026-12-29: CHALLENGE-REQS.md's checklist has "Community tools linked in submission" unchecked,
@@ -212,6 +193,25 @@ Done condition: CHALLENGE-REQS.md's checklist line ticked, pointing at the exact
 
 ## Done / retired tasks
 
+- **Verify the LLM/key configuration panel claim is actually implemented** — done 2026-12-29. The
+  panel already existed (not this fork's own code): the nsdeploy browser runtime's "⚙ AI model
+  settings" block, vendored identically on both sites (`diff -q` across
+  `vendor-console/public/runtime/{llm,byok,ui,otari-connect,openrouter-connect}.js` and
+  `auditor-gui`'s copies — empty). Confirmed by direct inspection that `byok.js` only ever writes
+  to `localStorage`/`sessionStorage`/a loopback-only cookie and contains no `fetch` call at all;
+  `llm.js`'s `LlmClient.chat` sends the key solely as an `Authorization: Bearer` header to the
+  visitor's own configured Provider URL, never to `location.origin`; the Otari/OpenRouter OAuth
+  buttons exchange their one-time code directly browser-to-provider; and neither
+  `vendor-console/server.js` nor `auditor-gui/server.js` has any route that reads/stores/forwards a
+  key (full route tables read end to end). `vendor-console/public/signing-browser.js` (named in the
+  task) turned out unrelated — wallet-signing code, no key/fetch/LLM reference. Backed this up with
+  a real network test: ran the actual unmodified `llm.js` in Node against a real mock LLM-provider
+  server while the real `vendor-console/server.js` ran on `:3200` — the mock provider received the
+  test key only in the Authorization header, and established connections to `:3200` stayed `0`
+  before and after the call. Could not test the live public VPS sites directly (no browser
+  automation tool available this session); local-file test + byte-identical VPS copies is the
+  substitute — flagged as a future upgrade. `CHALLENGE-REQS.md`'s checklist line ticked with full
+  file+line citations. Full account: `NOTES.md`, 2026-12-29 ("later still") entry.
 - **Capture screenshots of the live public sites for submission** — done 2026-12-29. Investigated
   the untracked `endure.png` first, per the task's own instruction: it's a Hetzner Cloud server-
   config page (CPX11 instance type, Ashburn VA, Ubuntu 26.04, $21.09/mo total) — a leftover from

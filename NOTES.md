@@ -3015,3 +3015,87 @@ were updated via `rsync`, not a `git pull`) — a future session that reasons fr
 log` rather than its live served files would see it as "7 behind" and should know the two GUI
 `public/` directories are, in fact, current as of this entry; everything else deployed there still
 matches `c51d82a` exactly.
+
+### 2026-12-29 (later still) — Overnight loop: Verify the LLM/key configuration panel claim
+
+Handed BACKLOG.md's "Verify the LLM/key configuration panel claim is actually implemented" task.
+Read PROJECTCONTEXT.md and this file in full first, per standing rule. Goal: confirm, not assume,
+that CHALLENGE-REQS.md's unchecked "LLM/key configuration panel (optional — doing it: keys stay
+browser-side)" line is actually true, with cited proof, or build the minimal thing needed to make
+it true.
+
+**Found the panel exists already — it just isn't BACKLOG.md's own code.** It's the nsdeploy
+browser runtime's "⚙ AI model settings" block, vendored under `vendor-console/public/runtime/`
+(and byte-identical under `auditor-gui/public/runtime/` — `diff -q` on all five relevant files
+came back empty). Confirmed via `runtime/README.md`'s own changelog this is an edited copy of
+nsdeploy's upstream runtime, not something invented in this fork, so I didn't re-review it as if
+it were new project code — I checked that the specific key-handling guarantee holds for *this*
+deployment, which is the thing CHALLENGE-REQS.md's checklist actually needs.
+
+**Code-path inspection** (`vendor-console/public/runtime/{llm,byok,ui,otari-connect,
+openrouter-connect}.js`, `vendor-console/server.js`, `auditor-gui/server.js`,
+`vendor-console/public/signing-browser.js`):
+- `byok.js` stores the BYOK profile (key/model/router) only in `localStorage`/`sessionStorage`/a
+  loopback-only cookie (`canUseByokCookie()`, line 109). No `fetch` anywhere in the file — grepped
+  to confirm, zero matches. It cannot touch the network at all.
+- `llm.js`'s `LlmClient` (lines 54-167) sends the key as an `Authorization: Bearer` header on one
+  `fetch` to `this.baseUrl` — the visitor's own Provider URL — never in the URL, never to
+  `location.origin`. The file contains no reference to `location` at all.
+- `ui.js:1265-1290` (`fetchAvailableModels`, the model-list check) does the same, straight to the
+  router the visitor typed in. `ui.js:1249-1253`'s own on-screen hint text says this in plain
+  language to the visitor ("Your browser sends your key directly to the Provider URL above").
+- `otari-connect.js:327` / `openrouter-connect.js:305` exchange the OAuth one-time code directly
+  from the browser to otari.ai / openrouter.ai, with `redirect_uri`/`client_id` built from
+  `location.origin` — the exchange never round-trips through either site's own `server.js`.
+- `vendor-console/server.js` (full route table read end to end, lines 267-286) and
+  `auditor-gui/server.js` (lines 240/243, read-only by design — only 2 routes) have no route that
+  reads, stores, or forwards an LLM key. `grep -n "apiKey\|byok" auditor-gui/server.js` — no match.
+- `signing-browser.js` (named in the task) turned out to be the wrong file for this question —
+  it's the Schnorr/Jubjub wallet-signing code for `submitTask`, unrelated to LLM keys
+  (`grep -n "apiKey\|fetch(\|LLM\|byok"` — no match). Checked and ruled out rather than skipped.
+
+**Real network test, not just source-reading.** Copied the actual, unmodified
+`vendor-console/public/runtime/{llm,model,provider-error}.js` into `/tmp/llm-key-test/` and ran
+them for real under Node against (a) a real local mock LLM-provider HTTP server on `127.0.0.1:9977`
+and (b) the real `vendor-console/server.js` running on `:3200` at the same time (`node
+vendor-console/server.js`, confirmed listening via `curl localhost:3200/` → `200` first). Test
+script: `/tmp/llm-key-test/run-test.mjs` (not committed — scratch, outside the worktree). It
+constructs `new LlmClient({ baseUrl: "http://127.0.0.1:9977", apiKey: "sk-test-DO-NOT-LEAK-abc123",
+... })` and calls `.chat(...)` exactly as `ui.js` would, then diffs established-connection counts to
+`:3200` before/after via `ss -tn state established`.
+
+Output:
+```
+mock provider listening on 9977
+---- RESULTS ----
+provider received Authorization header: Bearer sk-test-DO-NOT-LEAK-abc123
+key present in Authorization header: true
+key present anywhere in request body sent to provider: false
+chat() result content: hi
+established conns to :3200 before: 0 after: 0
+```
+The mock provider received the key only as the Authorization header (never in the body); zero
+connections of any kind reached vendor-console's own server during the call. Killed the test
+vendor-console process afterward (`pkill -f "node vendor-console/server.js"`, confirmed down via a
+follow-up `curl` timing out).
+
+**What this does and doesn't prove:** it proves the shipped runtime code, run for real, behaves
+exactly as `ui.js`'s own hint text claims — the key goes to the provider the visitor configured and
+nowhere else — for the one function (`LlmClient.chat`) that actually makes the model call. It does
+not re-prove nsdeploy's upstream runtime is bug-free in general (out of scope — this fork copies it
+unchanged per `runtime/README.md`'s own instruction not to edit it further except where documented).
+Did not test the live public VPS sites directly (no browser automation tool was available to this
+session — no playwright/puppeteer installed, and no MCP browser tool was reachable); the local
+unmodified-file test plus the `diff -q` confirmation that the VPS-deployed files are byte-identical
+to this worktree's copies is the evidentiary substitute. A future session with a browser tool could
+upgrade this by literally opening the ⚙ panel on `https://vendor.jordan-audit.online` and watching
+DevTools' Network tab.
+
+**Updated `CHALLENGE-REQS.md`**: ticked the "LLM/key configuration panel" checklist line with the
+full cited proof (file+line citations for every claim above, same evidentiary bar as every other
+`[x]` entry in that file).
+
+**Not done / left open:** nothing else in this task's scope — the panel was already built
+(upstream nsdeploy runtime, vendored in a prior session), so there was no "build the minimal panel"
+step needed. The video and community-tools-linked checklist lines remain untouched, each its own
+task.
