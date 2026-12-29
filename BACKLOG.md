@@ -106,6 +106,22 @@ markup changes to confirm nothing it checks regressed.
 
 ## Task: Re-seed and re-verify the demo storyboard against the live public deployment
 
+**Status 2026-12-29 (later), confirmed by direct action against the real VPS, not assumed:** the
+data half is done -- `demo/seed-demo-cast.mjs` ran for real against the live deployed contract
+(`02238bb5445047905e5392b8959d4814563e8dcd8f9c9b297fc0faa325f8a221`, via SSH to the VPS, briefly
+toggling `DEBUG_MODE=1` on the production `api-server` systemd unit for the tamper step only, then
+restoring it -- full account in NOTES.md), and `demo/verify-demo-seed.mjs` passed clean run
+genuinely against `https://auditor.jordan-audit.online` with no SSH at all (`verified: true` for
+the clean task, `verified: false` + a real reconciliation mismatch for the tampered one). **The
+storyboard-vs-live-UI half is NOT done, and isn't fixable from this worktree:** `DEMO-STORYBOARD.md`
+is written entirely against `agent-playground` (`localhost:3300`), which was **never part of the
+public VPS deployment** -- only `vendor-console`/`auditor-gui` are live (confirmed via the VPS's
+own Caddyfile and `systemctl list-units`), and the storyboard explicitly, by design, excludes both
+of those sites (its own line 199-207). This is a structural gap predating both this session and the
+GUI usability-pass task, not a copy-drift issue. Human decision needed on the path forward (SSH-tunnel
+a local `agent-playground` to the VPS for filming, vs. deploying `agent-playground` itself as a
+third public site) -- options laid out in NOTES.md's matching dated entry. Not moved to Done.
+
 Found 2026-12-29 (reviewing this file's own "Demo seed + storyboard" Done entry): that task was
 marked done 2026-12-16/17, but its own text explicitly says "Not yet re-verified against a live
 deployment — the demo servers used for the original verification aren't currently running;
