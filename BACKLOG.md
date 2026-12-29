@@ -40,6 +40,15 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ## Task: Vendor/auditor GUI — judge-facing usability pass
 
+**Status 2026-12-29, confirmed by direct inspection of commit `9fd43bd`'s actual diff — do NOT
+decline this task as already-done:** only sub-item 4 (copy rewrite) actually shipped in that
+commit. Sub-items 1, 2, 3, and 5 below are still unimplemented in
+`vendor-console/public/index.html`/`app.js` as of this date (the segment-ID field is still a plain
+`<input list="segment-id-suggestions">` + `<datalist>`, the tabs are still literally labeled
+"Guided submission"/"Advanced lookup", the report-hash field and Nonce field are unchanged) even
+though the commit message and this entry's own prose could be misread as if all 5 landed. Check the
+live files directly before concluding anything here is finished.
+
 Found 2026-12-28: the project's creator opened the live `vendor-console` site cold, as a judge
 would, and could not figure out how to use it. The "Guided"/"Advanced" tab split already matches
 the right shape (simple vs. granular), but both sites' copy is written as internal dev-log prose
@@ -88,6 +97,97 @@ project's own creator, or a stand-in) — they can submit a task and understand 
 needing this BACKLOG entry or NOTES.md open next to them. Re-run the conformance script
 (`agentic-web-conformance/conformance/check_site.mjs`) against both public URLs after any field/
 markup changes to confirm nothing it checks regressed.
+
+---
+
+## Task: Re-seed and re-verify the demo storyboard against the live public deployment
+
+Found 2026-12-29 (reviewing this file's own "Demo seed + storyboard" Done entry): that task was
+marked done 2026-12-16/17, but its own text explicitly says "Not yet re-verified against a live
+deployment — the demo servers used for the original verification aren't currently running;
+re-seed/re-verify before filming, once the deployment task below has made progress." The VPS
+deployment finished 2026-12-20/21 and is still live (`https://vendor.jordan-audit.online`,
+`https://auditor.jordan-audit.online`), so this is now unblocked and was never circled back to.
+
+Do: run `pipeline-audit-contract/demo/seed-demo-cast.mjs` and `verify-demo-seed.mjs` against the
+real public deployment (not a fresh local stack). Confirm the deterministic cast (admin, vendor
+persona, auditor), the one settled attested submission, and the one secretly-tampered record still
+behave exactly as `DEMO-STORYBOARD.md` describes.
+
+Done condition: `verify-demo-seed.mjs` passes clean against the live public URLs, and
+`DEMO-STORYBOARD.md`'s two-minute shot-by-shot script is confirmed to still match the live UI
+(re-check especially if the GUI usability-pass task above has landed by the time this runs) — flag
+in NOTES.md anything that's drifted rather than silently fixing the storyboard doc.
+
+---
+
+## Task: Write the hackathon submission text description
+
+Found 2026-12-29: CHALLENGE-REQS.md's submission-readiness checklist has "Text description written
+(lead with the thesis)" unchecked — nothing drafted yet.
+
+Do: draft the submission's text description in a new `SUBMISSION-TEXT.md` at repo root. Lead with
+the agent-trust thesis (the same one already in root `README.md`, and in the live GUI header copy
+if the usability-pass task above has landed). Cover what the project does, the privacy/selective-
+disclosure mechanic, the public URLs, and a pointer to `community/`'s writeups. Judge-facing, not an
+engineering diary — same standard as the GUI task's copy rewrite.
+
+Done condition: `SUBMISSION-TEXT.md` exists; every concrete claim in it (URL, feature, mechanic) is
+verified against the real running deployment before being written down, not recalled from this
+BACKLOG; and CHALLENGE-REQS.md's checklist line is ticked with a pointer to it.
+
+---
+
+## Task: Capture screenshots of the live public sites for submission
+
+Found 2026-12-29: CHALLENGE-REQS.md's checklist has "Screenshots taken" unchecked. There's also an
+untracked `endure.png` sitting at repo root (982x821 PNG, dated 2026-12-20, not referenced anywhere
+in the repo) — unclear if it's a leftover attempt at this. Investigate it first (open it, check
+what it shows) before assuming it should be reused or discarded.
+
+Do: using a real browser (chromium-headless or Playwright — this repo's own e2e tests already prove
+this works without a fresh install, see NOTES.md), capture screenshots of both live public sites
+(`vendor.jordan-audit.online`, `auditor.jordan-audit.online`) covering: the Simple/Guided submit
+flow, the Verify/Advanced lookup panel, and the in-page chat-assistant. Save under a new
+`screenshots/` directory at repo root.
+
+Done condition: a small set of current screenshots — taken after the GUI usability-pass task above
+lands, so they show the final copy/IA rather than stale "Task 31"-style language — committed under
+`screenshots/`, and CHALLENGE-REQS.md's checklist line ticked pointing to them.
+
+---
+
+## Task: Verify the LLM/key configuration panel claim is actually implemented
+
+Found 2026-12-29: CHALLENGE-REQS.md's checklist has "LLM/key configuration panel (optional — doing
+it: keys stay browser-side)" unchecked, and no BACKLOG entry has ever confirmed the browser-side-
+keys approach was actually built and verified, as opposed to just decided.
+
+Do: inspect the real code path (`vendor-console/public/signing-browser.js`,
+`vendor-console/public/runtime/otari-connect.js`, and wherever any LLM API key would be entered or
+used) and confirm, by direct inspection plus a real test against the live stack, that no key/secret
+this panel is responsible for ever leaves the browser tab or touches the server. If true, document
+the proof with file+line citations (same evidentiary standard as every other "verified" entry in
+this file) and tick the checklist line. If something's missing, build the minimal panel needed to
+make the claim true before ticking it.
+
+Done condition: CHALLENGE-REQS.md's checklist line ticked with a real, cited proof — not just a
+restated decision — that keys stay browser-side.
+
+---
+
+## Task: Link community writeups into the submission draft
+
+Found 2026-12-29: CHALLENGE-REQS.md's checklist has "Community tools linked in submission" unchecked,
+even though this file's "Community-shareable writeup" Done entry says the writeups themselves (in
+`community/`) were completed and re-verified multiple times with zero drift.
+
+Do: once `SUBMISSION-TEXT.md` (task above) exists, add direct links/references to each `community/`
+writeup into it. Confirm each linked file still exists and still matches its own "zero drift"
+re-verification claims — check the files directly rather than trusting the old done-entry.
+
+Done condition: CHALLENGE-REQS.md's checklist line ticked, pointing at the exact section of
+`SUBMISSION-TEXT.md` where the writeups are linked.
 
 ---
 
