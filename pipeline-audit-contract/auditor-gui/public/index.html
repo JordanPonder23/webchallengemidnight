@@ -46,15 +46,16 @@
 
 <main>
   <div class="view-tabs" role="tablist">
-    <button type="button" id="tab-guided" class="view-tab" role="tab" aria-selected="true" aria-controls="guided-view">Guided audit</button>
-    <button type="button" id="tab-advanced" class="view-tab" role="tab" aria-selected="false" aria-controls="advanced-view">Advanced lookup</button>
+    <button type="button" id="tab-guided" class="view-tab" role="tab" aria-selected="true" aria-controls="guided-view">Simple</button>
+    <button type="button" id="tab-advanced" class="view-tab" role="tab" aria-selected="false" aria-controls="advanced-view">Verify</button>
   </div>
   <p class="hint tab-hint">
-    <strong>Guided audit</strong> walks through picking a record kind and filling in
-    the right fields. <strong>Advanced lookup</strong> skips straight to typing the
-    exact record ID you already know. Both still require a real on-chain proof of the
-    <code>AUDITOR</code> role, since audit records are never readable without one —
-    that's why the Identity section below is shared by both tabs.
+    <strong>Simple</strong> walks through picking a record kind and filling in
+    the right fields. <strong>Verify</strong> skips straight to typing the exact
+    record ID you already know, to inspect its raw commitment/signature data directly.
+    Both still require a real on-chain proof of the <code>AUDITOR</code> role, since
+    audit records are never readable without one — that's why the Identity section
+    below is shared by both tabs.
   </p>
 
   <section>
@@ -101,8 +102,12 @@
         <code>AUDITOR</code> role — it doesn't need to relate to the record you're
         comparing.
       </p>
-      <label>Signer seed <input id="compare-seed" placeholder="pick a wallet above, or paste a seed"></label>
-      <label>Nonce <input id="compare-nonce" type="number" min="1" value="1"></label>
+      <label>Signer seed <span class="field-note">(auto-filled once you pick a wallet above — pick one first, or paste your own seed here)</span>
+        <input id="compare-seed" placeholder="auto-filled from the wallet you pick above, or paste your own seed">
+      </label>
+      <label>Nonce <span class="field-note">(auto-filled too, right after the seed)</span>
+        <input id="compare-nonce" type="number" min="1" value="1">
+      </label>
       <button id="compare-btn">Compare</button>
       <button id="list-records-btn">List all known records</button>
       <div id="records-list" class="result"></div>
@@ -117,9 +122,9 @@
         Bypasses the record-kind selector above — type the exact record ID
         (<code>task:&lt;taskId&gt;</code>, <code>members:&lt;identityHash&gt;</code>, or
         the literal singleton <code>project:info</code>) and it runs through the exact
-        same comparator as the Guided tab's Compare button. Uses the signer seed/nonce
+        same comparator as the Simple tab's Compare button. Uses the signer seed/nonce
         from the Identity section above. Member/project-info lookups still need a
-        proof task ID — any existing task ID works, same as the Guided tab.
+        proof task ID — any existing task ID works, same as the Simple tab.
       </p>
       <label>Record ID <input id="lookup-record-id" placeholder="e.g. task:VALLEYX-01, members:&lt;hex&gt;, or project:info"></label>
       <label id="lookup-proof-task-id-field">Proof task ID <input id="lookup-proof-task-id" placeholder="any existing taskId -- only needed for members:*/project:info lookups"></label>

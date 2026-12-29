@@ -137,18 +137,41 @@ document.getElementById('wallet-select').addEventListener('change', async (ev) =
     }
 });
 
-// ---- Segment-ID suggestions: GET /api/segments via page.js, rendered into a
-// <datalist> -- a convenience autocomplete only. The input has no `pattern`/
-// validation tied to this list; typing any novel segmentId still submits exactly
-// as it always has (see page.js's VendorPage.segmentIds comment and server.js's
-// GET /api/segments comment for why this is deliberately not a whitelist).
-function loadSegmentSuggestions() {
-    const datalist = document.getElementById('segment-id-suggestions');
+// ---- Segment-ID picker: GET /api/segments via page.js, rendered as a real
+// <select> (same pattern as the Wallet dropdown above) so the known segments are
+// actually visible without typing -- a plain <input list> datalist is easy to
+// miss entirely in most browsers. Still not a whitelist (see page.js's
+// VendorPage.segmentIds comment and server.js's GET /api/segments comment for why):
+// picking "Other" reveals a free-text field, so a brand new segmentId can still be
+// submitted exactly as before.
+const OTHER_SEGMENT_VALUE = '__other__';
+
+function populateSegmentSelect(select) {
     for (const segmentId of VendorPage.segmentIds) {
         const opt = document.createElement('option');
         opt.value = segmentId;
-        datalist.appendChild(opt);
+        opt.textContent = segmentId;
+        select.insertBefore(opt, select.lastElementChild);
     }
+}
+
+function wireSegmentSelect(selectId, otherWrapId, otherInputId) {
+    const select = document.getElementById(selectId);
+    const otherWrap = document.getElementById(otherWrapId);
+    populateSegmentSelect(select);
+    select.addEventListener('change', () => {
+        const isOther = select.value === OTHER_SEGMENT_VALUE;
+        otherWrap.style.display = isOther ? '' : 'none';
+        if (isOther) document.getElementById(otherInputId).focus();
+    });
+}
+
+function segmentIdFrom(selectId, otherInputId) {
+    const select = document.getElementById(selectId);
+    if (select.value === OTHER_SEGMENT_VALUE) {
+        return document.getElementById(otherInputId).value.trim();
+    }
+    return select.value;
 }
 
 // ---- Contract-status banner (reused verbatim) ----
@@ -178,7 +201,8 @@ function siblingSiteUrl() {
 document.getElementById('sibling-link').href = siblingSiteUrl();
 
 loadWallets();
-loadSegmentSuggestions();
+wireSegmentSelect('form-segment-id', 'form-segment-id-other-wrap', 'form-segment-id-other');
+wireSegmentSelect('segment-lookup-id', 'segment-lookup-id-other-wrap', 'segment-lookup-id-other');
 loadContractStatus();
 document.getElementById('form-timestamp').value = String(Math.floor(Date.now() / 1000));
 
@@ -248,7 +272,7 @@ function renderRolledBack(el, reasonHtml, lastPreview) {
 function collectFormTask() {
     return {
         taskId: document.getElementById('form-task-id').value.trim(),
-        segmentId: document.getElementById('form-segment-id').value.trim(),
+        segmentId: segmentIdFrom('form-segment-id', 'form-segment-id-other'),
         status: document.getElementById('form-status').value,
         reportHash: document.getElementById('form-report-hash').value.trim(),
         measurements: document.getElementById('form-measurements').value,
@@ -363,7 +387,7 @@ function renderWatch(el, status, body) {
     const pending = body.pending === true;
     el.innerHTML = `
         <div class="${pending ? 'pending-banner' : 'success-banner'}">
-            ${pending ? '⏳ PENDING_SETTLEMENT (shared-cache overlay)' : '✅ SETTLED'}
+            ${pending ? '⏳ PENDING — not yet confirmed on-chain' : '✅ SETTLED'}
         </div>
         <pre class="result">${escapeHtml(JSON.stringify(body, null, 2))}</pre>
     `;
@@ -424,7 +448,7 @@ function renderSegmentLookup(el, result) {
 
 document.getElementById('segment-lookup-btn').addEventListener('click', async () => {
     const el = document.getElementById('segment-lookup-result');
-    const segmentId = document.getElementById('segment-lookup-id').value.trim();
+    const segmentId = segmentIdFrom('segment-lookup-id', 'segment-lookup-id-other');
     if (!segmentId) { el.textContent = 'Segment ID is required.'; return; }
     el.textContent = 'Looking up…';
     const result = await VendorPage.lookupSegment({ segmentId });

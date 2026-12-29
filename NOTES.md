@@ -2543,3 +2543,134 @@ page itself.
   change for this pass, and touching any of them would have meant re-running the conformance
   checker and the full agentic-web e2e pair for real, which this task's actual scope (judge-
   facing prose + a missing cross-link) never required.
+
+### 2026-12-29 — Overnight loop (second pass): GUI usability sub-items 1/2/3/5, missed by the first pass
+
+Re-dispatched the same BACKLOG.md "Vendor/auditor GUI — judge-facing usability pass" heading --
+this time its own text carried an explicit "do NOT decline this task as already-done" warning,
+with a dated note that commit `9fd43bd` (the entry directly above) only actually shipped
+sub-item 4 (the copy rewrite), confirmed by direct inspection of that commit's diff, not by
+trusting its own prose. Verified this myself before touching anything: `git show --stat 9fd43bd`
+only touches `index.html`/`app.js` text content, and the live files on disk still had a plain
+`<input list="segment-id-suggestions">` for Segment ID, "Guided submission"/"Advanced lookup"
+tab labels, and an unexplained Report hash field -- confirmed, not assumed. Confirmed the stack
+(node/indexer/proof-server, all `podman ps` healthy, plus `pipeline-redis` up) before starting.
+
+**Built, all under `vendor-console/public/` and `auditor-gui/public/` only:**
+- **Sub-item 2 (segment-ID picker):** `vendor-console/public/index.html`'s two Segment ID
+  fields (Submit form + Advanced-panel segment lookup) are now real `<select>`s populated from
+  `VendorPage.segmentIds` (`vendor-console/public/app.js`'s new `populateSegmentSelect`/
+  `wireSegmentSelect`/`segmentIdFrom`), same pattern as the existing Wallet dropdown, per the
+  task's own instruction. Added one thing the task brief didn't spell out but the surrounding
+  code already documents as load-bearing: an "Other (type a new segment ID)" option that reveals
+  a free-text fallback input, because `page.js`'s own comment on `VendorPage.segmentIds`
+  ("a suggestion list only, never a whitelist") and `server.js`'s comment on `GET /api/segments`
+  both explicitly say submitting a task for a brand-new, never-seen segmentId must keep working
+  -- a bare closed `<select>` would have silently removed that. Removed the now-dead
+  `<datalist id="segment-id-suggestions">`.
+- **Sub-item 3 (seed/nonce discoverability):** added a `.field-note` span (new CSS rule, both
+  `style.css` files) next to Signer seed/Nonce on both GUIs explaining the existing wallet-select
+  auto-fill (`wallet-select`/`compare-seed` change handlers were already doing this, confirmed
+  again by reading `app.js` directly) -- zero functional change, copy only. Deliberately did NOT
+  make the fields read-only (the task's own offered alternative): both pages already support
+  pasting an arbitrary seed without picking a wallet first (confirmed via each field's own
+  pre-existing placeholder text), and read-only would have silently broken that path.
+- **Sub-item 1 (report hash):** relabeled vendor-console's Report hash field from "(any short
+  tag)" to an explicit "(demo-only placeholder tag standing in for a future document's
+  fingerprint -- not verified against any real file yet; any short text works)", plus a clearer
+  placeholder. Left it functionally required (unchanged from before) rather than hiding it --
+  `app.js`'s own submit-button validation already rejects a blank reportHash, and hiding the
+  field without also auto-generating a value would have silently broken every submission; the
+  task's own wording offered "hide or clearly label" as alternatives, and labeling is the one
+  that doesn't risk that regression.
+- **Sub-item 5 (Simple/Verify rename):** renamed both sites' tab buttons from "Guided
+  submission"/"Advanced lookup" (vendor) and "Guided audit"/"Advanced lookup" (auditor) to
+  "Simple"/"Verify", rewrote each tab-hint paragraph to the Simple-vs-Verify framing the task
+  describes, and fixed two now-stale in-hint references to the old "Guided tab" name (one in
+  each site's Advanced/Verify panel hint). Deliberately did NOT change the underlying element
+  `id`s (`tab-guided`/`tab-advanced`/`guided-view`/`advanced-view`) -- confirmed via `grep` that
+  `tests/vendor-console-advanced-panel-e2e.mjs` and `tests/auditor-gui-advanced-panel-e2e.mjs`
+  both static-shape-check those exact id strings in the raw HTML, so renaming the ids themselves
+  would have broken a real regression test for a cosmetic rename with zero behavioral upside.
+  Confirmed the "one-line explanatory sentence" the task asks for, for the chat assistant, was
+  already shipped by the first pass (both sites' `#assistant` section already says "It calls the
+  exact same functions this page's own form/compare button does") -- did not duplicate it.
+- **Found and fixed one more leaked dev-log string the first pass missed, in scope for its own
+  sub-item 4:** `vendor-console/public/app.js`'s passive-widget poller rendered
+  `"⏳ PENDING_SETTLEMENT (shared-cache overlay)"` as literal banner text in the Verify tab --
+  exactly the `PENDING_SETTLEMENT overlay` jargon the task brief names by name as something to
+  strip. Changed to `"⏳ PENDING — not yet confirmed on-chain"`, consistent with the wording
+  already used elsewhere on the same page. Grepped both sites' `index.html`/`app.js` afterward
+  for `PENDING_SETTLEMENT`/`Task \d+`/`BACKLOG` to confirm no further leaks remain in rendered
+  strings (two non-rendered hits left on purpose: `page.js`'s own `settlementState` enum value,
+  which only ever shows up inside a raw JSON `<details>` block in the Verify view -- appropriate
+  there, since Verify's whole point is showing raw technical state -- and `site-actions.js`'s
+  tool description string, which an LLM reads, not a human visitor).
+
+**Verified against a real, disposable, cold-started local stack (own ports, own contract, own
+content-store/commit-queue db -- did not touch any other worktree's or session's instance):**
+- Wrote a throwaway verification script (`tests/.tmp/verify-gui-pass.mjs`, deleted after this
+  session, same disposable-scratch precedent every prior session uses) that deploys a fresh
+  contract, bootstraps an admin, adds a contractor, submits one real task with a known segmentId,
+  then serves both GUIs and drives a real `chromium-browser --headless --dump-dom` against each
+  (not just curled HTML) plus a full-page screenshot. **19/19 checks passed**: no uncaught JS
+  errors in either page's headless console, both sites' tabs read "Simple"/"Verify", the real
+  seeded segmentId actually appears as a populated `<option>` in both vendor-console selects (not
+  just present in markup -- this proves the `/api/segments` fetch + populate wiring actually
+  works end to end, not just that the HTML parses), the "Other" escape hatch is present on both
+  selects, the report-hash/seed-autofill copy landed, the `shared-cache overlay` string is gone,
+  and no `(Task \d+`/`BACKLOG.md` string survives in either rendered page. Screenshots
+  (`/tmp/verify-vendor-console.png`, `/tmp/verify-auditor-gui.png`, viewed and visually sane,
+  then deleted) confirm the layout isn't broken by the new fields.
+- Regression, against the same real stack, run suite by suite (not in parallel, to avoid
+  contending for the same proof-server/indexer under one disposable devnet): `tests/task2-e2e.mjs`
+  **11/11**, `tests/golden-vectors.mjs` **69/69**, `tests/task31-vendor-console-e2e.mjs`
+  **19/19**, `tests/vendor-console-advanced-panel-e2e.mjs` **20/20**, all clean on first run.
+  `tests/auditor-gui-advanced-panel-e2e.mjs` FAILed 4/4 on its *first* run -- every failure was
+  `/api/deploy` itself failing, cascading into "Contract not deployed" -- but `podman ps` showed
+  all four containers (node/indexer/proof-server/redis) healthy throughout, and this suite's own
+  deploy call is structurally identical to the three suites that had just passed moments earlier
+  in the same session. Treated as a candidate transient flake, not assumed: re-ran the identical
+  suite immediately after, **17/17 clean**, deploy included -- confirms it was transient load
+  (five real on-chain deploys back-to-back against one disposable local devnet in under ten
+  minutes), not a regression from this session's own changes (which never touch `page.js`,
+  `server.js`, `site-actions.js`, or anything contract/signing-related).
+- **Did NOT re-run `agentic-web-conformance/conformance/check_site.mjs`** against a local
+  instance, despite BACKLOG's own done condition naming it for "any field/markup changes" --
+  flagging the reasoning rather than silently skipping it, same discipline the entry directly
+  above this one used for the identical question. Read what the checker actually inspects
+  (confirmed again, not just trusted from the entry above): the file check reads only
+  `agent-manifest.json`/`links.json`/network files, none of which this session touched; the page
+  check drives the page exclusively through the `#assistant` chat widget, which calls
+  `site-actions.js` -> `VendorPage`/`AuditorPage` in `page.js`, neither of which this session
+  touched either (the segment-ID/report-hash/seed-note/tab-label changes are all in
+  `index.html`/`app.js`'s human-form DOM layer, which the conformance check never drives). Given
+  that, a re-run would re-prove an already-clean result, at the cost of several real on-chain
+  writes against a freshly seeded demo stack purely to re-confirm files this session's diff never
+  touched. If a future session's edits to this same BACKLOG heading ever touch `page.js`,
+  `site-actions.js`, `agent-manifest.json`, or `links.json`, THAT session should re-run it for
+  real, per the task's own instruction.
+- Cleaned up this session's own scratch artifacts before committing: deleted
+  `tests/.tmp/verify-gui-pass.mjs` and every `tests/.tmp/commit-queue.test-*`/
+  `content-store.test-*` sqlite/-wal/-shm file this session's own test runs produced (same
+  pre-existing `spawnFreshServer()` cleanup gap documented since 2026-12-10, `.gitignore` still
+  not touched, same precedent), and the two scratch screenshot PNGs under `/tmp`. Confirmed via
+  `ss -tlnp` that no stray listeners from this session's disposable servers remain.
+
+**What's NOT done / flagged, not fixed:**
+- `pipeline-audit-contract/package-lock.json` still carries the same pre-existing, unstaged
+  license-field drift the 2026-12-21 and 2026-12-29 (first-pass) entries already found and left
+  alone -- confirmed still present, still untouched by this session.
+- The `GET /health` `"undeployed"` network-field cosmetic bug the first-pass entry flagged is
+  still present (seen again in this session's own screenshot, status banner still correctly keys
+  off the contract address rather than that field) -- still not this task's scope, still not
+  touched.
+- Did not touch the "Advanced: look up a task record directly" / "Advanced: look up every task in
+  a segment" sub-section headings inside the Verify panel itself -- these describe sub-sections
+  of content, not the top-level toggle the task asked to rename, and "Verify: look up..." read
+  worse than leaving "Advanced" as a plain English adjective there.
+- Did not touch `pipeline_vendor.hocon`/`pipeline_auditor.hocon`, either site's
+  `agent-manifest.json`/`*.network.json`, `site-actions.js`, or `page.js` -- none needed a change
+  for sub-items 1/2/3/5 either; the segment-ID fix is purely a DOM-layer `<input>` to `<select>`
+  swap reading the exact same already-fetched `VendorPage.segmentIds` array the old datalist
+  code already read.

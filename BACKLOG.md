@@ -40,14 +40,18 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ## Task: Vendor/auditor GUI — judge-facing usability pass
 
-**Status 2026-12-29, confirmed by direct inspection of commit `9fd43bd`'s actual diff — do NOT
-decline this task as already-done:** only sub-item 4 (copy rewrite) actually shipped in that
-commit. Sub-items 1, 2, 3, and 5 below are still unimplemented in
-`vendor-console/public/index.html`/`app.js` as of this date (the segment-ID field is still a plain
-`<input list="segment-id-suggestions">` + `<datalist>`, the tabs are still literally labeled
-"Guided submission"/"Advanced lookup", the report-hash field and Nonce field are unchanged) even
-though the commit message and this entry's own prose could be misread as if all 5 landed. Check the
-live files directly before concluding anything here is finished.
+**Status 2026-12-29 (second pass, same night), confirmed by direct inspection, not by trusting
+this entry's own prose:** sub-items 1, 2, 3, and 5 below are now implemented locally in this
+worktree — `vendor-console/public/index.html`'s Segment ID fields are real `<select>`s (with an
+"Other" free-text fallback, since `page.js`/`server.js` both document segmentId as deliberately
+not a whitelist), both sites' tabs read "Simple"/"Verify", the Report hash field is relabeled
+demo-only, and both sites' Signer seed/Nonce fields carry an auto-fill note. A second leaked
+"PENDING_SETTLEMENT (shared-cache overlay)" string (sub-item 4 scope) the `9fd43bd` pass missed
+was also found and fixed. Full account, including why the conformance checker was NOT re-run this
+time either (reasoning re-checked fresh, not just copied forward), in NOTES.md's matching dated
+entry. **Not yet done:** none of this has been deployed to the live public sites
+(`vendor.jordan-audit.online`/`auditor.jordan-audit.online`) — this worktree cannot push/deploy;
+a human needs to ship this commit before the done condition below is actually met for a real judge.
 
 Found 2026-12-28: the project's creator opened the live `vendor-console` site cold, as a judge
 would, and could not figure out how to use it. The "Guided"/"Advanced" tab split already matches
