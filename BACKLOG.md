@@ -38,6 +38,57 @@ Potential Impact (real problem/audience + shared tools), Quality of the Idea (no
 
 ---
 
+## Task: Vendor/auditor GUI — judge-facing usability pass
+
+Found 2026-12-28: the project's creator opened the live `vendor-console` site cold, as a judge
+would, and could not figure out how to use it. The "Guided"/"Advanced" tab split already matches
+the right shape (simple vs. granular), but both sites' copy is written as internal dev-log prose
+("Task 31," "PENDING_SETTLEMENT overlay," direct BACKLOG.md task references) with no scene-setting
+for a first-time visitor, and a few fields look manual/required when they're actually automatic or
+decorative. Five concrete sub-items, confirmed by direct inspection this session, not guessed:
+
+1. **Report hash field** — currently a free-text input with no explanation of what it is (a stand-in
+   tag for an external document's fingerprint, e.g. a PDF). Parked idea: let it reference a real
+   uploaded PDF's hash. For now: hide or clearly label as optional/demo-only in the Simple view.
+2. **Segment ID field** — confirmed via live `GET /api/segments` that 5 real segments already exist
+   (`PL-07E-RidgeTraverse`, `PL-14N-RiverTieIn`, `PL-14N-ValleyCrossing`, `PL-22S-CompressorSpur`,
+   `PL-22S-TankFarmLateral`) and `vendor-console/public/page.js` already fetches all 5 correctly —
+   confirmed the live deployed `page.js` is byte-identical to the repo copy, so this is not a stale-
+   deploy issue. The bug is purely the picker widget: it's a plain `<input list="...">` bound to a
+   `<datalist>`, which most browsers only surface after you start typing, with no visible "N options"
+   affordance — so a visitor only ever notices one value by accident. Fix: replace with a real
+   `<select>` (same pattern as the existing Wallet dropdown), populated from the same `/api/segments`
+   data already being fetched.
+3. **Signer seed / Nonce fields** — not actually manual: confirmed in `vendor-console/public/app.js`
+   (`wallet-select` change handler, ~line 119-129) that picking a wallet already auto-fills both
+   fields. They only look broken because they render as empty, editable text inputs with no
+   indication of the dependency. Fix: add a short note/tooltip on the Signer seed field ("auto-filled
+   once you pick a wallet above — pick one first"), or render read-only until a wallet is chosen. No
+   functional change needed, just discoverability.
+4. **Copy rewrite for a judge audience** — strip internal dev-log language from anything a judge-
+   facing view renders: "Task 31," "Task 29e," direct `BACKLOG.md` item references (e.g. the Submit
+   form's own "see BACKLOG.md's Task 30 item 3" text), `PENDING_SETTLEMENT overlay`, etc. This
+   applies to both `vendor-console/public/index.html` and `auditor-gui/public/index.html`'s header/
+   hint copy. Verbose dev rationale can stay in NOTES.md/BACKLOG.md/code comments — it should not be
+   visible text on the live page.
+5. **Rename/reframe the two-mode toggle** — turn "Guided submission" / "Advanced lookup" (and the
+   auditor-gui equivalent) into a clearly-labeled **Simple** (plain language, minimal fields, a short
+   "what this does" framing) vs. **Verify** (shows hashes, commitments, signatures, raw JSON
+   responses — for someone who wants to check the crypto claims) toggle. This is a copy/IA change on
+   top of the existing tab mechanism, not a rebuild.
+
+Also confirmed working as designed, NOT a bug, while investigating the above: the "Ask the Vendor/
+Auditor Console assistant" chat box is the actual agentic-web deliverable — it calls the exact same
+`VendorPage`/`AuditorPage` functions (via each site's `site-actions.js`) that the human form uses,
+just invoked by an LLM from a chat message instead of a button click. Worth a one-line explanatory
+sentence in the Simple view so a judge understands it's not a cosmetic chatbot bolt-on.
+
+Done condition: both live sites pass a cold-open test by someone with zero prior context (the
+project's own creator, or a stand-in) — they can submit a task and understand what happened, without
+needing this BACKLOG entry or NOTES.md open next to them. Re-run the conformance script
+(`agentic-web-conformance/conformance/check_site.mjs`) against both public URLs after any field/
+markup changes to confirm nothing it checks regressed.
+
 ---
 
 ## Parked ideas (do NOT build — hackathon scope control)
