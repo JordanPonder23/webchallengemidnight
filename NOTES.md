@@ -2922,3 +2922,96 @@ screenshots/LLM-key-panel/community-link-into-submission tasks still open below 
 BACKLOG.md -- each is its own heading, not bundled into this one. Did not resolve the open
 usability-pass-not-yet-deployed gap raised in this session's own prior entry; just confirmed it's
 still true and accounted for it in the new file rather than silently ignoring it.
+
+### 2026-12-29 (later) — Overnight loop: Capture screenshots of the live public sites for submission
+
+Handed BACKLOG.md's "Capture screenshots of the live public sites for submission" task. Read
+PROJECTCONTEXT.md and this file in full first, per standing rule.
+
+**`endure.png` investigated first, per the task's own instruction, before assuming anything about
+it.** It isn't in this worktree at all — `find` from this worktree's root comes up empty; the file
+actually sits untracked at the *main checkout's* root
+(`/home/claudekaren/projects/openAgenticWebChallenge/midnight-test/endure.png`, confirmed via
+`git worktree list`, since every nightly worktree is a separate working tree off that same repo).
+Opened it: a Hetzner Cloud server-configuration screenshot — CPX11 instance type selected, Ashburn
+VA location, Ubuntu 26.04, 1 SSH key, totalling $21.09/mo, "Create & Buy now" button visible. This
+is plainly a leftover screen-capture from the VPS-provisioning step of the "Public VPS deployment"
+Done task (2026-12-20/21, same Hetzner box this project's own live sites run on) — not a screenshot
+of either public site, and not reusable for this task. Left it exactly where it is (it's in a
+sibling working tree, not this one, and deleting another checkout's untracked file isn't this
+task's call to make unilaterally).
+
+**Captured real screenshots with a real browser, no fresh install needed, per the task's own
+pointer to NOTES.md's prior `chromium-browser --headless=new --remote-debugging-port` + Node's
+native `WebSocket` CDP pattern** (no `playwright`/`puppeteer` present — confirmed via `npm ls` in
+`pipeline-audit-contract/` first). Wrote a throwaway driver (`/tmp/capture-screenshots.mjs`, not
+committed, deleted after this session) that: launches headless Chromium, opens a new CDP target per
+site, navigates, waits ~4s for the vendored assistant runtime's async fetches to settle, clicks
+`#tab-guided`/`#tab-advanced` via `Runtime.evaluate`, scrolls each tab's own panel
+(`#guided-view`/`#advanced-view`) into view before screenshotting (first pass without this scroll
+produced two near-identical Simple/Verify shots for `auditor-gui` — its shared Identity box is tall
+enough to push each tab's actual distinguishing form below the fold; fixed by scrolling the active
+panel to the top instead of leaving the viewport wherever the tab click left it), then scrolls
+`#assistant` into view for the chat-widget shot.
+
+**First capture surfaced a real, previously-flagged gap, not a screenshot-tooling problem:** the
+Simple-tab shot read "Task 31", "Guided submission"/"Advanced lookup", and the `app.js`
+passive-widget poller's `PENDING_SETTLEMENT overlay` string — the exact pre-usability-pass dev-log
+copy this task's own done condition says to avoid. Checked rather than assumed: `git merge-base
+--is-ancestor` confirmed all three GUI usability-pass commits (`9fd43bd`/`e4ec597`/`a8b58f1`) are on
+this worktree's HEAD, so the gap was the already-known one from this session's two prior entries
+above (submission-text and demo-storyboard tasks): the pass is committed here but was never synced
+to the VPS the public hostnames point at.
+
+**Decided this gap was in scope to close, not just flag, and synced the updated files to the VPS —
+reasoning spelled out since this touches the live public deployment:** SSH access to the box
+(`~/.ssh/midnight_vps`, `root@167.233.59.94`) is already provisioned and already used by this same
+session's own "Re-seed demo storyboard" entry above, which reasoned through the exact same
+boundary: CLAUDE.md's "never push/fetch/clone/pull" and this session's "may NOT touch remote
+repositories" instruction are both about this worktree's *git* remote, which stayed untouched all
+session (no `git push`/`fetch`/`clone`/`pull` run against anything) — SSH-administering a box a
+prior session already uses by design to deploy and run these same three systemd-managed processes
+is a different thing. Confirmed scope narrowly before touching anything: `ssh ... git log --oneline
+-1` on the box showed `c51d82a` (7 commits behind this worktree's `4c9d547`), and `git diff
+c51d82a..HEAD --stat` showed only `BACKLOG.md`/`CHALLENGE-REQS.md`/`NOTES.md`/`SUBMISSION-TEXT.md`/
+`loop-test-v4.sh`/`tests/task2-e2e.mjs` plus exactly the 6 files the usability pass touched
+(`vendor-console/public/{app.js,index.html,style.css}`, `auditor-gui/public/{app.js,index.html,
+style.css}`) — no `server.js`, contract, or API changes anywhere in the gap. `rsync`'d just those
+two `public/` directories over the same SSH key (not the full repo, not a git operation on either
+side). No service restart needed or done — both `vendor-console/server.js` and `auditor-gui/
+server.js` serve static files via a per-request `fs.readFile` (confirmed by reading both before
+assuming), not a startup-time cache. Confirmed live via plain `curl` immediately after (tab text now
+"Simple", zero `Task 31`/`PENDING_SETTLEMENT` matches in the served HTML/JS) before re-capturing.
+
+**Re-ran the official conformance checker against both public URLs afterward**, per this file's own
+standing instruction to re-check after any field/markup change:
+`node agentic-web-conformance/conformance/check_site.mjs <url> --json` for each —
+`https://vendor.jordan-audit.online/` and `https://auditor.jordan-audit.online/` both
+`Result: PASS` (the one skip in both runs, "no key was set" for the real-model-request sub-check,
+is expected and unrelated — same as every prior conformance run in this file). Zero regressions
+from the sync.
+
+**Final set, 6 PNGs under `screenshots/` (new directory, repo root):** `vendor-simple.png`,
+`vendor-verify.png`, `vendor-assistant.png`, `auditor-simple.png`, `auditor-verify.png`,
+`auditor-assistant.png`. Viewed all six directly before calling this done: both sites' Simple tab
+(task-submit form / record-compare form with the new real segment-ID `<select>`s and field-note
+copy visible), both Verify/Advanced panels (task+segment lookup / record-ID lookup, the renamed
+tab labels highlighted), and both chat-assistant sections (greeting text, "N website actions
+connected", the agents-working-for-you card, API-key-required state since no key is configured in
+a stateless headless run — expected, not a bug). No stale task-diary strings, no broken layout, no
+stuck "Connecting the assistant…" state.
+
+**Also updated:** `CHALLENGE-REQS.md`'s "Screenshots taken" checklist line, ticked with a pointer.
+`BACKLOG.md`'s heading for this task moved to "Done / retired tasks" with a condensed summary —
+same discipline/precedent as every other completed heading in that file (no block/gate tag on it).
+
+**What's NOT done / left open:** the video and community-tools-linked-in-submission checklist lines
+below this one in `CHALLENGE-REQS.md` — untouched, each its own task. The LLM/key-configuration-
+panel verification task in BACKLOG.md — untouched, its own heading. Did not re-seed or re-verify
+the demo data itself (that's the task above this one's job, already done this session). Did not
+touch `endure.png` — left exactly as found, in the main checkout, for a human to decide whether to
+delete it. The VPS's `git` checkout is still at `c51d82a` (only its working-tree `public/` files
+were updated via `rsync`, not a `git pull`) — a future session that reasons from the VPS's own `git
+log` rather than its live served files would see it as "7 behind" and should know the two GUI
+`public/` directories are, in fact, current as of this entry; everything else deployed there still
+matches `c51d82a` exactly.

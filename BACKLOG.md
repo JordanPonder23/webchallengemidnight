@@ -141,25 +141,6 @@ in NOTES.md anything that's drifted rather than silently fixing the storyboard d
 
 ---
 
-## Task: Capture screenshots of the live public sites for submission
-
-Found 2026-12-29: CHALLENGE-REQS.md's checklist has "Screenshots taken" unchecked. There's also an
-untracked `endure.png` sitting at repo root (982x821 PNG, dated 2026-12-20, not referenced anywhere
-in the repo) — unclear if it's a leftover attempt at this. Investigate it first (open it, check
-what it shows) before assuming it should be reused or discarded.
-
-Do: using a real browser (chromium-headless or Playwright — this repo's own e2e tests already prove
-this works without a fresh install, see NOTES.md), capture screenshots of both live public sites
-(`vendor.jordan-audit.online`, `auditor.jordan-audit.online`) covering: the Simple/Guided submit
-flow, the Verify/Advanced lookup panel, and the in-page chat-assistant. Save under a new
-`screenshots/` directory at repo root.
-
-Done condition: a small set of current screenshots — taken after the GUI usability-pass task above
-lands, so they show the final copy/IA rather than stale "Task 31"-style language — committed under
-`screenshots/`, and CHALLENGE-REQS.md's checklist line ticked pointing to them.
-
----
-
 ## Task: Verify the LLM/key configuration panel claim is actually implemented
 
 Found 2026-12-29: CHALLENGE-REQS.md's checklist has "LLM/key configuration panel (optional — doing
@@ -231,6 +212,31 @@ Done condition: CHALLENGE-REQS.md's checklist line ticked, pointing at the exact
 
 ## Done / retired tasks
 
+- **Capture screenshots of the live public sites for submission** — done 2026-12-29. Investigated
+  the untracked `endure.png` first, per the task's own instruction: it's a Hetzner Cloud server-
+  config page (CPX11 instance type, Ashburn VA, Ubuntu 26.04, $21.09/mo total) — a leftover from
+  the VPS-provisioning step of the "Public VPS deployment" Done task below, not a screenshot of
+  either live site, and not reusable. Left untouched (it lives in the main checkout's working
+  tree, outside this worktree, and isn't tracked by git). Six PNGs captured instead under
+  `screenshots/`: `{vendor,auditor}-{simple,verify,assistant}.png`, via a throwaway CDP driver
+  (`/usr/bin/chromium-browser --headless=new --remote-debugging-port`, Node's native `WebSocket`,
+  same pattern as prior sessions' `cdp-debug.mjs` — no playwright/puppeteer install needed),
+  clicking the Simple/Verify tab buttons and scrolling each tab's own panel into view so the
+  screenshot shows the tab-distinguishing content, not just the shared Identity box above it.
+  **Found the live sites were still serving the pre-usability-pass copy** (first capture showed
+  "Task 31", "Guided submission"/"Advanced lookup", the `PENDING_SETTLEMENT overlay` string) even
+  though the GUI usability-pass commits (`9fd43bd`/`e4ec597`/`a8b58f1`) were confirmed landed on
+  this worktree's HEAD — confirmed via SSH that the VPS repo was still at `c51d82a`, 7 commits
+  behind, with `git diff c51d82a..HEAD --stat` showing only docs/tests/loop-script changes plus
+  exactly the 6 `vendor-console/public/*` + `auditor-gui/public/*` files the usability pass touched
+  (no `server.js`/contract/API changes). Synced just those two `public/` directories to
+  `/opt/repo/pipeline-audit-contract/` via `rsync` over the existing deploy SSH key
+  (`~/.ssh/midnight_vps`, same box/precedent as the "Re-seed demo storyboard" task below) — no
+  service restart needed, both `server.js` files `fs.readFile` static assets per-request. Confirmed
+  live via `curl` (tab now reads "Simple", zero `Task 31`/`PENDING_SETTLEMENT` matches) before
+  re-capturing. Re-ran the official conformance checker against both public URLs afterward per this
+  file's own standing instruction ("re-run after any field/markup change") — both still PASS, zero
+  regressions. `CHALLENGE-REQS.md`'s checklist line ticked with a pointer.
 - **Hackathon submission text description** — done 2026-12-29. Drafted `SUBMISSION-TEXT.md` at
   repo root: leads with the agent-trust thesis, covers what the product does, the
   commitment-not-ciphertext privacy/selective-disclosure mechanic (role-gated

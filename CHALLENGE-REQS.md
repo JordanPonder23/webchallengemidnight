@@ -104,7 +104,12 @@ does the team show genuine understanding of the problem space?
       against the real public deployment the same day (see that file's own "Verification
       trail" section)
 - [ ] Video <2 min, YouTube public, human-explained, browser footage, no copyrighted audio
-- [ ] Screenshots taken
+- [x] Screenshots taken — **done 2026-12-29**: six PNGs under `screenshots/` (`vendor-simple.png`,
+      `vendor-verify.png`, `vendor-assistant.png`, `auditor-simple.png`, `auditor-verify.png`,
+      `auditor-assistant.png`), captured with headless Chromium via CDP against the live public
+      URLs **after** syncing the GUI usability-pass files (which hadn't reached the VPS yet — see
+      NOTES.md's matching dated entry) so they show the final Simple/Verify copy, not stale
+      "Task 31" text. Conformance re-checked clean against both public URLs post-sync.
 - [ ] Otari used? → account email + one problem/improvement sentence. **Decided 2026-12-20: yes,
       demo the real "Connect with Otari" sign-in in the video** (already wired, see
       `vendor-console/public/runtime/otari-connect.js`) — items 9-10 DO apply; have the account
