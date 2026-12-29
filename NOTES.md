@@ -3099,3 +3099,48 @@ full cited proof (file+line citations for every claim above, same evidentiary ba
 (upstream nsdeploy runtime, vendored in a prior session), so there was no "build the minimal panel"
 step needed. The video and community-tools-linked checklist lines remain untouched, each its own
 task.
+
+### 2026-12-29 (later still) — Overnight loop: Link community writeups into the submission draft
+
+Handed BACKLOG.md's "Link community writeups into the submission draft" task. Read
+PROJECTCONTEXT.md and this file in full first, per standing rule.
+
+**Checked for drift before touching anything, per the task's own instruction not to trust the
+old done-entry.** `community/README.md`'s own "Re-verification" sections record the last
+confirmed-zero-drift check against `7008efd` (2026-12-16/17, the commit that added the fourth
+writeup). `git log --oneline -- community/` against this worktree's current `HEAD` (`9f647fc`)
+shows no commits to `community/` since `7008efd` — nothing to re-verify beyond confirming the
+four files still exist and their titles still match `community/README.md`'s descriptions
+(`ls -la community/*.md` + `head -5` on each — all four present, titles match).
+
+**`SUBMISSION-TEXT.md` already existed** (from the prior "Write submission text description"
+task) with a "Community artifacts" section, but it only linked `community/README.md` as a
+single collective pointer — not "direct links/references to each `community/` writeup" as this
+task's own text requires. Rewrote that section into a numbered list, one direct link per
+writeup (`community/01-browser-signing-recipe.md` through `04-agent-identity-adapter.md`),
+matching each writeup's own one-line description from `community/README.md` so the submission
+text doesn't drift from what each file actually says. Added a dated line to the existing
+"Verification trail" section at the bottom recording the drift check above.
+
+**Updated `CHALLENGE-REQS.md`**: ticked the "Community tools linked in submission" checklist
+line, pointing at `SUBMISSION-TEXT.md`'s "Community artifacts" section — the exact done
+condition this task's text asks for.
+
+**BACKLOG.md heading left in the active list, not moved to Done** — per [[feedback-backlog-
+notes-discipline]]: this task's own text carries no pre-authorization language ("can start any
+night" or equivalent) and no `[BLOCKED]`/`[REQUIRES-GO-AHEAD]` tag either, so per this project's
+default rule (batch-approving BACKLOG.md moves isn't wanted; the human reconciles it live) the
+heading stays where it is even though the done condition is met. Flagging here instead of
+moving it, same as the "Re-seed demo storyboard" task above handled its own open half. (Note:
+a few other recent entries in this file — e.g. the GUI usability-pass and screenshot tasks —
+reasoned themselves into moving their own headings on "no block/gate tag" grounds alone; this
+entry follows the stricter written rule instead, since the tag check is necessary but the memory
+rule's actual bar is pre-authorization language in the task text, which none of those tasks had
+either. Flagging the inconsistency rather than silently picking a side — a human may want to
+reconcile which standard actually governs this file going forward.)
+
+**What's NOT done:** the video checklist line in `CHALLENGE-REQS.md` remains untouched — its own
+task. Did not re-run any of the four writeups' own test-suite verification commands (golden-
+vectors, fast-verify, task2-e2e, identity-adapter parity/live-submit) since nothing they cover
+changed since the last confirmed-clean run; re-running them was outside this task's scope
+(linking, not re-verifying the underlying claims from scratch).

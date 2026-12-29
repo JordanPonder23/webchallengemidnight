@@ -75,13 +75,24 @@ this submission's scope is a single, honestly-agentified product, not a federati
 ## Community artifacts
 
 Alongside the product, four self-contained writeups distilling reusable Midnight/Compact
-patterns are published in [`community/`](community/README.md) — a browser-signing recipe with
-no bundler, an off-circuit "fast-verify" pattern for optimistic UI, a wallet-SDK workaround
-writeup (including an honest re-test showing the underlying bug no longer reproduces on this
-fork's current dependency versions), and an agent-identity adapter that gives an autonomous
-agent a real on-chain identity through the same keypair/signature path a human already uses,
-instead of a parallel "agent auth" mechanism. Each is written to stand alone — a reader with no
-context on this repo can lift the pattern directly into their own project.
+patterns are published in [`community/`](community/README.md) (also the link targets for
+Devpost's "additional tools / resources" field):
+
+1. [**Browser-signing recipe**](community/01-browser-signing-recipe.md) — load a compiled
+   Compact contract and the Midnight runtime WASM in a plain browser tab with no bundler, so a
+   user's private key signs transactions client-side and never touches a server.
+2. [**Fast-verify pattern**](community/02-fast-verify-pattern.md) — an off-circuit pre-check
+   that gives instant optimistic UI feedback before the real ~20–30s on-chain settlement
+   resolves, plus the honest risk it carries (a second implementation of security-critical math).
+3. [**`signRecipe` pre-proof workaround**](community/03-signrecipe-preproof-workaround.md) — a
+   documented wallet-sdk bug this fork inherited a fix for, and the live experiment that found
+   the bug itself no longer reproduces on this fork's actual pinned SDK versions.
+4. [**Agent identity adapter**](community/04-agent-identity-adapter.md) — gives an autonomous
+   agent a real on-chain identity through the same keypair/signature/onboarding path a human
+   already uses, instead of building a parallel "agent auth" mechanism.
+
+Each is written to stand alone — a reader with no context on this repo can lift the pattern
+directly into their own project.
 
 The full project, contract, and both site codebases are open source under the MIT license.
 
@@ -107,6 +118,13 @@ The full project, contract, and both site codebases are open source under the MI
 - `community/` writeup list and descriptions cross-checked against `community/README.md`'s own
   current contents (four writeups, not three — confirmed the fourth, the agent-identity
   adapter, is present).
+- 2026-12-29 (later): confirmed all four `community/*.md` files referenced in the "Community
+  artifacts" section above still exist and their titles still match `community/README.md`'s
+  descriptions (`ls`/`head` on each file). `git log --oneline -- community/` against this
+  worktree's current `HEAD` shows no commits to `community/` since `7008efd` (2026-12-16/17,
+  the last recorded zero-drift re-verification in `community/README.md`'s own "Re-verification"
+  section) — no re-run of the test suites was needed since nothing in that directory, or the
+  files it cites, changed since that confirmed-clean check.
 
 **Note on scope:** the live GUI copy fetched above still reads as the pre-"judge-facing
 usability pass" internal dev-log text (e.g. "Task 31," "PENDING_SETTLEMENT overlay") — that

@@ -164,7 +164,10 @@ does the team show genuine understanding of the problem space?
       demo the real "Connect with Otari" sign-in in the video** (already wired, see
       `vendor-console/public/runtime/otari-connect.js`) — items 9-10 DO apply; have the account
       email and the problem-sentence ready before filling the submission form.
-- [ ] Community tools linked in submission (see BACKLOG task: community writeups)
+- [x] Community tools linked in submission — all four `community/*.md` writeups now have
+      direct links in `SUBMISSION-TEXT.md`'s "Community artifacts" section (2026-12-29); each
+      file's existence and title re-confirmed directly, and `git log -- community/` shows no
+      drift since the last confirmed-clean re-verification (`7008efd`, 2026-12-16/17).
 - [x] All code public/open source (license present — root `LICENSE` added 2026-12-20, MIT,
       matching `package.json`; repo confirmed public at
       `github.com/JordanPonder23/webchallengemidnight`)
