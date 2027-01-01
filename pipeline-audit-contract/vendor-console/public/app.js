@@ -33,6 +33,54 @@ function shortHex(hex, startLen = 8, endLen = 6) {
     return `${hex.slice(0, startLen)}…${hex.slice(-endLen)}`;
 }
 
+// ---- Copy-to-clipboard for full hash/keyId values ----
+//
+// shortHex() above only ever shows a truncated preview -- this is the only
+// way to get the exact full value back out, without digging through a
+// collapsed raw-response JSON dump (or not being able to get it at all, the
+// judge-facing gap this was built for). Keeps the short display as-is;
+// keyidHtml() below just adds a small button next to it.
+async function copyToClipboard(text) {
+    if (navigator.clipboard?.writeText) {
+        try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through to the legacy path */ }
+    }
+    // Fallback for non-secure contexts / browsers without the Clipboard API:
+    // a throwaway, invisible textarea plus the deprecated but still
+    // universally-supported execCommand('copy').
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+    } catch {
+        return false;
+    }
+}
+
+function keyidHtml(fullHex, startLen, endLen) {
+    if (!fullHex) return '';
+    const short = shortHex(fullHex, startLen, endLen);
+    return `<span class="keyid">${escapeHtml(short)}</span><button type="button" class="copy-btn" data-copy-value="${escapeHtml(fullHex)}" title="Copy the full value">⧉</button>`;
+}
+
+// One delegated handler covers every copy-btn rendered anywhere on the
+// page, including ones added later by innerHTML re-renders.
+document.addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('.copy-btn');
+    if (!btn) return;
+    const ok = await copyToClipboard(btn.dataset.copyValue);
+    const original = btn.textContent;
+    btn.textContent = ok ? '✓' : '✗';
+    btn.disabled = true;
+    setTimeout(() => { btn.textContent = original; btn.disabled = false; }, 1200);
+});
+
 function humanizeError(status, body) {
     const raw = body?.error || '';
     if (status === 403) {
@@ -112,8 +160,8 @@ async function loadWallets() {
 
 function describeSigner(keyIdHex) {
     const wallet = keyIdIndex.get(keyIdHex);
-    const short = shortHex(keyIdHex);
-    return wallet ? `${roleLabel(wallet)} — keyId <span class="keyid">${short}</span>` : `unknown signer — keyId <span class="keyid">${short}</span>`;
+    const keyidMarkup = keyidHtml(keyIdHex);
+    return wallet ? `${roleLabel(wallet)} — keyId ${keyidMarkup}` : `unknown signer — keyId ${keyidMarkup}`;
 }
 
 document.getElementById('wallet-select').addEventListener('change', async (ev) => {
@@ -131,7 +179,7 @@ document.getElementById('wallet-select').addEventListener('change', async (ev) =
     try {
         const identity = await deriveKeypairFromSeed(wallet.seed);
         const keyId = toHex(keyIdFor(identity.pkX, identity.pkY));
-        el.innerHTML = `Acting as: <span class="role-pill">${escapeHtml(wallet.role)}</span> ${escapeHtml(wallet.label)} — keyId <span class="keyid">${shortHex(keyId)}</span>`;
+        el.innerHTML = `Acting as: <span class="role-pill">${escapeHtml(wallet.role)}</span> ${escapeHtml(wallet.label)} — keyId ${keyidHtml(keyId)}`;
     } catch (err) {
         el.textContent = `Failed to derive identity: ${err.message}`;
     }
@@ -437,7 +485,7 @@ function renderSegmentLookup(el, result) {
         <tr>
             <td>${escapeHtml(t.taskId)}</td>
             <td><span class="status-pill status-${escapeHtml(t.status ?? '')}">${escapeHtml(t.status ?? t.commitment ? 'on-chain only' : '?')}</span></td>
-            <td class="keyid">${escapeHtml(t.contractorId ? shortHex(t.contractorId) : '—')}</td>
+            <td>${t.contractorId ? keyidHtml(t.contractorId) : '—'}</td>
         </tr>
     `).join('');
     el.innerHTML = `

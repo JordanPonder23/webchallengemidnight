@@ -120,6 +120,15 @@ select {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 0.85rem;
 }
+.copy-btn {
+    margin: 0 0 0 0.3rem;
+    padding: 0.05rem 0.35rem;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    cursor: pointer;
+    border-radius: 4px;
+    vertical-align: middle;
+}
 
 .error-banner {
     background: #fbdada;
